@@ -1,0 +1,21 @@
+#!/bin/sh
+# Apply/remove the IPTV routes when the configured interface goes up/down.
+
+[ -n "$INTERFACE" ] || exit 0
+
+. /lib/functions.sh
+
+config_load epgserver
+config_get want main iface ""
+
+[ -n "$want" ] || exit 0
+[ "$INTERFACE" = "$want" ] || exit 0
+
+case "$ACTION" in
+	ifup|ifupdate)
+		/usr/sbin/epgserver-route apply
+		;;
+	ifdown)
+		/usr/sbin/epgserver-route clear
+		;;
+esac

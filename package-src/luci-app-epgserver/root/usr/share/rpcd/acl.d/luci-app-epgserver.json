@@ -1,0 +1,22 @@
+{
+	"luci-app-epgserver": {
+		"description": "Grant access to luci-app-epgserver",
+		"read": {
+			"uci": [ "epgserver" ],
+			"file": {
+				"/var/log/epgserver.log": [ "read" ],
+				"/var/log/epgserver.log.1": [ "read" ]
+			}
+		},
+		"write": {
+			"uci": [ "epgserver" ],
+			"file": {
+				"/usr/bin/epgserver-async": [ "exec" ],
+				"/usr/bin/epgserver-job": [ "exec" ],
+				"/usr/sbin/epgserver-route": [ "exec" ],
+				"/etc/init.d/epgserver": [ "exec" ],
+				"/etc/init.d/epgserver *": [ "exec" ]
+			}
+		}
+	}
+}

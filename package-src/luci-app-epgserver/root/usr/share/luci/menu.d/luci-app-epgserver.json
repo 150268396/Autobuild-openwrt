@@ -1,0 +1,14 @@
+{
+	"admin/services/epgserver": {
+		"title": "EPG Server",
+		"order": 60,
+		"action": {
+			"type": "view",
+			"path": "epgserver"
+		},
+		"depends": {
+			"acl": [ "luci-app-epgserver" ],
+			"uci": { "epgserver": true }
+		}
+	}
+}

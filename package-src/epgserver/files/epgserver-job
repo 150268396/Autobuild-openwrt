@@ -1,0 +1,74 @@
+#!/bin/sh
+# epgserver job runner.
+#
+#   epgserver-job cron            run the actions configured in UCI
+#   epgserver-job <action>        run one action (channels/epg/generate/...)
+#
+# All output is appended to /var/log/epgserver.log.
+
+. /lib/functions.sh
+
+LOG=/var/log/epgserver.log
+LOG_MAX=1048576
+
+log_line() {
+	echo "$*" >> "$LOG"
+}
+
+rotate_log() {
+	[ -f "$LOG" ] || return 0
+	[ "$(wc -c < "$LOG")" -gt "$LOG_MAX" ] || return 0
+	mv -f "$LOG" "$LOG.1"
+}
+
+run_action() {
+	local action="$1"
+	local platform="$2"
+	local days="$3"
+
+	case "$action" in
+		channels|epg|generate|external|status|cleanup|find-key) ;;
+		*) return 0 ;;
+	esac
+
+	log_line "===== $(date '+%F %T') epgserver $action ====="
+
+	case "$action" in
+		channels|epg)
+			/usr/bin/epgserver "$action" --platform "${platform:-all}" --days "${days:-0}" >> "$LOG" 2>&1
+			;;
+		*)
+			/usr/bin/epgserver "$action" >> "$LOG" 2>&1
+			;;
+	esac
+}
+
+load_config() {
+	config_load epgserver
+	config_get_bool enabled main enabled 0
+	config_get platform main platform huawei
+	config_get days main days 0
+	config_get actions main actions "epg,generate"
+}
+
+if [ "$1" = "cron" ]; then
+	load_config
+	[ "$enabled" -eq 1 ] || exit 0
+
+	/usr/sbin/epgserver-route apply >/dev/null 2>&1
+
+	rotate_log
+
+	old_ifs="$IFS"
+	IFS=','
+	set -- $actions
+	IFS="$old_ifs"
+
+	for action in "$@"; do
+		run_action "$action" "$platform" "$days"
+	done
+else
+	load_config
+	/usr/sbin/epgserver-route apply >/dev/null 2>&1
+	run_action "$1" "$platform" "$days"
+fi

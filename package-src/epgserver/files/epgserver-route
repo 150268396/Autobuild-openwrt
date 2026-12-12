@@ -1,0 +1,134 @@
+#!/bin/sh
+# epgserver-route: inject routes for IPTV networks through the IPTV interface.
+#
+#   epgserver-route apply   (re)create the routes configured in UCI
+#   epgserver-route clear   remove the previously created routes
+#
+# The routes are also applied automatically by the iface hotplug script when
+# the configured IPTV interface goes up, and before every scheduled job.
+
+. /lib/functions.sh
+. /lib/functions/network.sh
+
+STATE_FILE=/tmp/epgserver_route.state
+LOG_TAG=epgserver-route
+
+log() {
+	logger -t "$LOG_TAG" "$*"
+}
+
+delete_route() {
+	local net="$1"
+	local gw="$2"
+	local dev="$3"
+
+	[ -n "$net" ] || return 0
+
+	if [ -n "$gw" ] && [ -n "$dev" ]; then
+		ip route del "$net" via "$gw" dev "$dev" 2>/dev/null && return 0
+	fi
+	if [ -n "$dev" ]; then
+		ip route del "$net" dev "$dev" 2>/dev/null && return 0
+	fi
+	ip route del "$net" 2>/dev/null
+
+	return 0
+}
+
+add_route() {
+	local net="$1"
+	local gw="$2"
+	local dev="$3"
+
+	[ -n "$net" ] || return 0
+
+	ip route del "$net" 2>/dev/null
+
+	if [ -n "$gw" ]; then
+		ip route add "$net" via "$gw" dev "$dev" 2>/dev/null && return 0
+	fi
+	if ip route add "$net" dev "$dev" 2>/dev/null; then
+		return 0
+	fi
+
+	log "failed to add route $net (gw=${gw:--} dev=$dev)"
+	return 1
+}
+
+clear_state() {
+	local old_gw old_dev old_nets net
+
+	[ -f "$STATE_FILE" ] || return 0
+
+	read -r old_gw old_dev old_nets < "$STATE_FILE"
+	[ "$old_gw" = "-" ] && old_gw=""
+	[ "$old_dev" = "-" ] && old_dev=""
+
+	for net in $old_nets; do
+		delete_route "$net" "$old_gw" "$old_dev"
+	done
+
+	rm -f "$STATE_FILE"
+}
+
+NETS=""
+
+_collect_prefix() {
+	NETS="$NETS $1"
+}
+
+apply_routes() {
+	local iface route_enabled use_gw gw dev net
+
+	config_load epgserver
+	config_get iface main iface ""
+	config_get_bool route_enabled main route_enabled 0
+	config_get_bool use_gw main route_use_gateway 1
+
+	if [ "$route_enabled" -ne 1 ] || [ -z "$iface" ]; then
+		clear_state
+		return 0
+	fi
+
+	NETS=""
+	config_list_foreach main route_prefix _collect_prefix
+
+	if [ -z "$NETS" ]; then
+		clear_state
+		return 0
+	fi
+
+	network_get_device dev "$iface"
+	if [ -z "$dev" ]; then
+		log "no device found for interface $iface"
+		return 1
+	fi
+
+	gw=""
+	if [ "$use_gw" -eq 1 ]; then
+		network_get_gateway4 gw "$iface"
+		[ "$gw" = "0.0.0.0" ] && gw=""
+	fi
+
+	clear_state
+
+	for net in $NETS; do
+		add_route "$net" "$gw" "$dev"
+	done
+
+	printf '%s %s %s\n' "${gw:--}" "${dev:--}" "$NETS" > "$STATE_FILE"
+	log "routes applied on $dev (gateway=${gw:--}):$NETS"
+}
+
+case "$1" in
+	apply)
+		apply_routes
+		;;
+	clear)
+		clear_state
+		;;
+	*)
+		echo "usage: $0 apply|clear" >&2
+		exit 1
+		;;
+esac

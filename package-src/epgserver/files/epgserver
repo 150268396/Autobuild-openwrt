@@ -1,0 +1,14 @@
+#!/bin/sh
+# Wrapper for epgserver: map UCI options to the environment variables
+# understood by epgserver (IPTV_DATA_DIR / IPTV_WEB_DIR) and run it.
+
+. /lib/functions.sh
+
+config_load epgserver
+config_get data_dir main data_dir ""
+config_get web_dir main web_dir ""
+
+[ -n "$data_dir" ] && export IPTV_DATA_DIR="$data_dir"
+[ -n "$web_dir" ] && export IPTV_WEB_DIR="$web_dir"
+
+exec /usr/bin/python3 /usr/lib/epgserver/main.py "$@"
