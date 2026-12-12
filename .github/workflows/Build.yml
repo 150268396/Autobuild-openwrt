@@ -1,36 +1,32 @@
 # ============================================================
-#  mowrt 25.12 固件（基于 OpenWrt）—— 单一工作流（交换机/路由器/旁路由 各 3 款）
-#  源码：openwrt / v25.12.6
-#  主题：Carbon 默认（另含 7Dollar / Vantage）
+#  mowrt 25.12 固件（基于 OpenWrt）—— 单一工作流（x86_64 / CR660X / Newifi_D2）
+#  源码：x86_64 → openwrt/openwrt v25.12.6；CR660X / Newifi_D2 → yangchlin/immortalwrt openwrt-25.12
+#  主题：Carbon 默认（另含 Vantage）
 #  交换机（*-switch）：99-switch——网口全并 br-lan、无 WAN、关 DHCP、192.168.6.5
 #  路由器（*.config）：99-router——保留 WAN/NAT/DHCP/PPPoE，管理 IP 192.168.6.2
 #  旁路由（*-bypass）：99-bypass——无 WAN、网关/DNS 指向主路由、192.168.6.2
 #  无线：x86_64 无 WiFi；CR660X / Newifi_D2 带 WiFi
+#  一次运行用 matrix 并行编译所选设备的三种模式（保留设备选择）
+#  插件：packages 输入（空格分隔源码自带插件名）；x86_64 额外默认带 diskman、可选 kms（vlmcsd）
 # ============================================================
 
 name: 编译 mowrt 25.12 固件
-run-name: 'mowrt-${{ inputs.version }} · ${{ github.event.inputs.target }}'
+run-name: 'mowrt-${{ inputs.version }} · ${{ inputs.device }}'
 
 on:
   workflow_dispatch:
     inputs:
-      target:
-        description: '选择设备与模式（纯交换机 / 路由器 / 旁路由）'
+      device:
+        description: '选择设备（编译该设备的纯交换机 / 路由器 / 旁路由三种模式）'
         required: true
         type: choice
-        default: 'X86_64-纯交换机'
+        default: 'x86_64'
         options:
-          - X86_64-纯交换机
-          - CR660X-纯交换机
-          - Newifi_D2-纯交换机
-          - X86_64-路由器
-          - CR660X-路由器
-          - Newifi_D2-路由器
-          - X86_64-旁路由
-          - CR660X-旁路由
-          - Newifi_D2-旁路由
+          - x86_64
+          - CR660X
+          - Newifi_D2
       iptv:
-        description: '编译 IPTV 相关（rtp2httpd + luci-app-rtp2httpd + igmpproxy + 99-iptv 默认配置，仅路由器/旁路由；不需要就不勾）'
+        description: '编译 IPTV 相关（rtp2httpd + luci-app-rtp2httpd + igmpproxy + 99-iptv 默认配置，仅路由器/旁路由；x86_64 走外部 rtp2httpd feed，immortalwrt 源码自带）'
         required: false
         type: boolean
         default: false
@@ -49,6 +45,11 @@ on:
         required: false
         type: boolean
         default: false
+      kms:
+        description: '编译 KMS 激活服务器（vlmcsd + luci-app-vlmcsd，仅 x86_64 路由器/旁路由）'
+        required: false
+        type: boolean
+        default: false
       cr660x_model:
         description: 'CR660X 具体型号（仅 CR660X 生效）：CR6606(移动) / CR6608(联通) / CR6609(电信)'
         required: false
@@ -58,6 +59,10 @@ on:
           - CR6606
           - CR6608
           - CR6609
+      packages:
+        description: '追加源码自带插件（空格分隔，如 luci-app-ttyd luci-app-ddns；见 PLUGINS.md / PLUGINS-immortalwrt.md）'
+        required: false
+        type: string
       ipaddr:
         description: '管理 IP（可选，如 192.168.6.5；留空用默认：交换机 192.168.6.5 / 路由与旁路由 192.168.6.2）'
         required: false
@@ -78,11 +83,6 @@ on:
         description: 'WiFi 密码（可选；留空用 1234567890；至少 8 位）'
         required: false
         type: string
-      mtk_wifi:
-        description: '使用 MTK 闭源 WiFi 驱动（仅 CR660X 的 MT7915；来自 Heleguo/immortalwrt，替换开源 mt7915e）'
-        required: false
-        type: boolean
-        default: false
       version:
         description: '固件版本号（显示在运行名里，默认 25.12.6）'
         required: false
@@ -90,16 +90,18 @@ on:
         default: '25.12.6'
 
 env:
+  DEVICE: ${{ github.event.inputs.device }}
   ENABLE_IPTV: ${{ github.event.inputs.iptv }}
   FRP_ROLE: ${{ github.event.inputs.frp }}
   ENABLE_RUSTDESK: ${{ github.event.inputs.rustdesk }}
+  ENABLE_KMS: ${{ github.event.inputs.kms }}
   CR660X_MODEL: ${{ github.event.inputs.cr660x_model }}
+  PACKAGES: ${{ github.event.inputs.packages }}
   IPADDR: ${{ github.event.inputs.ipaddr }}
   GWADDR: ${{ github.event.inputs.gateway }}
   WIFI_SSID_2G: ${{ github.event.inputs.wifi_ssid_2g }}
   WIFI_SSID_5G: ${{ github.event.inputs.wifi_ssid_5g }}
   WIFI_PASS: ${{ github.event.inputs.wifi_pass }}
-  ENABLE_MTK_WIFI: ${{ github.event.inputs.mtk_wifi }}
   FW_VERSION: ${{ github.event.inputs.version }}
   TZ: Asia/Shanghai
 
@@ -107,32 +109,29 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mode: 纯交换机
+            suffix: '-switch'
+          - mode: 路由器
+            suffix: ''
+          - mode: 旁路由
+            suffix: '-bypass'
 
     steps:
-      # ---------- 0. 解析目标并映射为底层英文 ----------
+      # ---------- 0. 解析目标（设备来自输入，模式来自 matrix，映射到底层配置文件名与源码）----------
       - name: 解析目标配置
-        id: parse_target
         run: |
-          # 将下拉菜单的中文映射回仓库中实际存在的英文配置文件名
-          case "${{ github.event.inputs.target }}" in
-            "X86_64-纯交换机") REAL_TARGET=x86_64-switch ;;
-            "CR660X-纯交换机") REAL_TARGET=CR660X-switch ;;
-            "Newifi_D2-纯交换机") REAL_TARGET=Newifi_D2-switch ;;
-            "X86_64-路由器") REAL_TARGET=x86_64 ;;
-            "CR660X-路由器") REAL_TARGET=CR660X ;;
-            "Newifi_D2-路由器") REAL_TARGET=Newifi_D2 ;;
-            "X86_64-旁路由") REAL_TARGET=x86_64-bypass ;;
-            "CR660X-旁路由") REAL_TARGET=CR660X-bypass ;;
-            "Newifi_D2-旁路由") REAL_TARGET=Newifi_D2-bypass ;;
-            *) echo "未知目标，请检查选项"; exit 1 ;;
-          esac
-          echo "REAL_TARGET=$REAL_TARGET" >> $GITHUB_ENV
-          # MTK 设备（CR660X / Newifi_D2）用 Heleguo 的源（含 MTK 闭源 WiFi 驱动）；x86_64 用官方源
-          case "$REAL_TARGET" in
-            CR660X*|Newifi_D2*) echo "REPO_URL=https://github.com/Heleguo/immortalwrt" >> $GITHUB_ENV; echo "REPO_BRANCH=openwrt-25.12" >> $GITHUB_ENV ;;
+          DEV="${{ env.DEVICE }}"
+          echo "REAL_TARGET=${DEV}${{ matrix.suffix }}" >> $GITHUB_ENV
+          # MTK 设备（CR660X / Newifi_D2）用 yangchlin 的源（含 MTK 闭源 WiFi 驱动）；x86_64 用官方源
+          case "$DEV" in
+            CR660X*|Newifi_D2*) echo "REPO_URL=https://github.com/yangchlin/immortalwrt" >> $GITHUB_ENV; echo "REPO_BRANCH=openwrt-25.12" >> $GITHUB_ENV ;;
             *) echo "REPO_URL=https://github.com/openwrt/openwrt" >> $GITHUB_ENV; echo "REPO_BRANCH=v25.12.6" >> $GITHUB_ENV ;;
           esac
-          echo "解析结果：$REAL_TARGET"
+          echo "解析结果：$REAL_TARGET（${{ matrix.mode }}）"
 
       # ---------- 1. 检出仓库 ----------
       - name: 检出仓库
@@ -150,7 +149,7 @@ jobs:
           sudo apt-get update -y
           sudo apt-get install -y --no-install-recommends ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential bzip2 ccache cmake cpio curl device-tree-compiler fastjar flex gawk gettext gcc-multilib g++-multilib git gperf haveged help2man intltool lib32gcc-s1 libc6-dev-i386 libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses-dev libreadline-dev libssl-dev libtool libz-dev locales m4 ninja-build patch pkgconf python3 python3-pyelftools python3-setuptools quilt rsync scons subversion swig time texinfo unzip wget xsltproc zstd mkisofs genisoimage syslinux-utils qemu-utils
 
-      # ---------- 3.5 查看系统配置，确认并行编译线程数 ----------
+      # ---------- 3.5 查看系统配置 ----------
       - name: 查看当前环境配置
         run: |
           echo "==== 当前 CPU 核心数 ===="
@@ -163,28 +162,51 @@ jobs:
         run: |
           git clone --depth 1 -b $REPO_BRANCH $REPO_URL openwrt
           cd openwrt
-          # 追加 rtp2httpd（IPTV 组播转单播）第三方 feed；锁定 v3.17.2，保证 luci-app 与二进制版本一致
-          echo 'src-git rtp2httpd https://github.com/stackia/rtp2httpd.git;v3.17.2' >> feeds.conf.default
+          # rtp2httpd（IPTV 组播转单播）：x86_64 官方源没有，追加第三方 feed 并锁定 v3.17.2；
+          # immortalwrt（CR660X / Newifi_D2）自带该包，不再追加外部源。
+          case "$REAL_TARGET" in
+            x86_64*)
+              echo 'src-git rtp2httpd https://github.com/stackia/rtp2httpd.git;v3.17.2' >> feeds.conf.default
+              ;;
+          esac
           ./scripts/feeds update -a
-          # 用 pinned 版本 Makefile（固定 tarball + hash，避免依赖 git tag 与整仓拷贝）
-          cp feeds/rtp2httpd/openwrt-support/rtp2httpd/Makefile.versioned feeds/rtp2httpd/openwrt-support/rtp2httpd/Makefile
+          case "$REAL_TARGET" in
+            x86_64*)
+              cp feeds/rtp2httpd/openwrt-support/rtp2httpd/Makefile.versioned feeds/rtp2httpd/openwrt-support/rtp2httpd/Makefile
+              ;;
+          esac
           ./scripts/feeds install -a
-          # 第三方 LuCI 主题（都依赖 feeds/luci/luci.mk，须放到 luci feed 的主题目录）
-          git clone --depth 1 https://github.com/itsmaiGe/luci-theme-7dollar.git feeds/luci/themes/luci-theme-7dollar
           git clone --depth 1 https://github.com/mrjoechen/luci-theme-carbon.git feeds/luci/themes/luci-theme-carbon
-          # Vantage 仓库是“主题 + 应用”两个子目录，分别取主题与应用
           git clone --depth 1 https://github.com/lawzhougc/luci-theme-vantage.git /tmp/luci-theme-vantage-src
           cp -r /tmp/luci-theme-vantage-src/luci-theme-vantage feeds/luci/themes/luci-theme-vantage
           cp -r /tmp/luci-theme-vantage-src/luci-app-vantage feeds/luci/applications/luci-app-vantage
-          # 定时重启（sbwml/openwrt_pkgs 的 luci-app-autoreboot）
           git clone --depth 1 https://github.com/sbwml/openwrt_pkgs.git /tmp/openwrt_pkgs
           cp -r /tmp/openwrt_pkgs/luci-app-autoreboot feeds/luci/applications/luci-app-autoreboot
+          # x86_64：luci-app-diskman（第三方 lisaac，官方 luci feed 没有）+ 用其 Parted.Makefile 覆盖 parted
+          if [[ "$REAL_TARGET" == x86_64* ]]; then
+            git clone --depth 1 https://github.com/lisaac/luci-app-diskman.git /tmp/luci-app-diskman-src
+            cp -r /tmp/luci-app-diskman-src/applications/luci-app-diskman feeds/luci/applications/luci-app-diskman
+            mkdir -p package/parted
+            cp /tmp/luci-app-diskman-src/Parted.Makefile package/parted/Makefile
+            # vlmcsd（KMS 激活，可选，仅 x86_64）：二进制包进 package/，LuCI 前端进 luci feed
+            if [ "$ENABLE_KMS" = "true" ]; then
+              git clone --depth 1 https://github.com/yangchlin/Openwrt-vlmcsd.git /tmp/vlmcsd-src
+              mkdir -p package/vlmcsd
+              cp /tmp/vlmcsd-src/Makefile package/vlmcsd/Makefile
+              cp -r /tmp/vlmcsd-src/luci-app-vlmcsd feeds/luci/applications/luci-app-vlmcsd
+            fi
+          fi
           ./scripts/feeds update -i
-          ./scripts/feeds install -p luci luci-theme-7dollar
           ./scripts/feeds install -p luci luci-theme-carbon
           ./scripts/feeds install -p luci luci-theme-vantage
           ./scripts/feeds install -p luci luci-app-vantage
           ./scripts/feeds install -p luci luci-app-autoreboot
+          if [[ "$REAL_TARGET" == x86_64* ]]; then
+            ./scripts/feeds install -p luci luci-app-diskman
+            if [ "$ENABLE_KMS" = "true" ]; then
+              ./scripts/feeds install -p luci luci-app-vlmcsd
+            fi
+          fi
 
       # ---------- 4.5 自定义 SSH 登录 banner、发行版名与中文提示 ----------
       - name: 自定义 SSH 登录 banner、发行版名与中文提示
@@ -192,6 +214,7 @@ jobs:
           cp files/banner openwrt/package/base-files/files/etc/banner
           cp files/apk-cheatsheet.sh openwrt/package/base-files/files/etc/profile.d/apk-cheatsheet.sh
           cp files/00-passwordless-root.sh openwrt/package/base-files/files/etc/profile.d/00-passwordless-root.sh
+          cp files/30-sysinfo.sh openwrt/package/base-files/files/etc/profile.d/30-sysinfo.sh
           cp files/openwrt_release openwrt/package/base-files/files/etc/openwrt_release
           cp files/os-release openwrt/package/base-files/files/etc/os-release
 
@@ -201,6 +224,7 @@ jobs:
         run: |
           [ "$ENABLE_RUSTDESK" = "true" ] || { echo "未勾选 RustDesk，跳过"; exit 0; }
           case "$REAL_TARGET" in
+            x86_64-switch) echo "交换机不需要 RustDesk，跳过"; exit 0 ;;
             x86_64*) ARCH=amd64 ;;
             *) echo "非 x86_64（$REAL_TARGET），不需要 RustDesk，跳过"; exit 0 ;;
           esac
@@ -228,27 +252,18 @@ jobs:
           ls -l package/base-files/files/usr/bin/ 2>/dev/null || true
           [ -f package/base-files/files/usr/bin/hbbs ] || echo "!! 未取得 RustDesk 二进制（该架构可能无预编译包），界面仍会编译，可刷机后手动上传 hbbs/hbbr"
 
-      # ---------- 4.7 MTK WiFi 适配（汉化 + 自动桥接 br-lan，仅 CR660X + mtk_wifi）----------
-      - name: MTK WiFi 适配（汉化 + 自动桥接 br-lan）
+      # ---------- 4.7 MTK WiFi 适配（自动桥接 br-lan + SSID；已去掉界面汉化）----------
+      - name: MTK WiFi 适配（自动桥接 br-lan + SSID）
         run: |
-          [ "$ENABLE_MTK_WIFI" = "true" ] || { echo "未启用 MTK 驱动，跳过"; exit 0; }
           case "$REAL_TARGET" in CR660X*) ;; *) echo "非 CR660X，跳过"; exit 0 ;; esac
 
-          # 1) 汉化 LuCI 页面
-          D=openwrt/package/mtk/luci-app-mtk/luasrc/view/admin_mtk
-          if [ -d "$D" ]; then
-            python3 files/mtk-zh.py "$D"
-          else
-            echo "未找到 $D，跳过汉化"
-          fi
-
-          # 2) WiFi 接口自动加入 br-lan
+          # WiFi 接口自动加入 br-lan
           mkdir -p openwrt/package/base-files/files/etc/hotplug.d/net
           cp files/20-mtk-wifi-bridge openwrt/package/base-files/files/etc/hotplug.d/net/20-mtk-wifi-bridge
           chmod +x openwrt/package/base-files/files/etc/hotplug.d/net/20-mtk-wifi-bridge
           echo "已加入 MTK WiFi 自动桥接脚本"
 
-          # 3) WiFi 名称 / 密码（MTK 驱动读 /etc/wireless/mediatek/mt7915.dbdc.b0/b1.dat）
+          # WiFi 名称 / 密码（MTK 驱动读 /etc/wireless/mediatek/mt7915.dbdc.b0/b1.dat）
           S2G="${WIFI_SSID_2G:-MyHome}"
           S5G="${WIFI_SSID_5G:-MyHome-5G}"
           PASS="${WIFI_PASS:-1234567890}"
@@ -256,8 +271,7 @@ jobs:
           if [ -d "$D2" ]; then
             sed -i "s|^SSID=.*|SSID=${S2G}|; s|^SSID1=.*|SSID1=${S2G}|; s|^WPAPSK=.*|WPAPSK=${PASS}|; s|^WPAPSK1=.*|WPAPSK1=${PASS}|" "$D2/mt7915.dbdc.b0.dat"
             sed -i "s|^SSID=.*|SSID=${S5G}|; s|^SSID1=.*|SSID1=${S5G}|; s|^WPAPSK=.*|WPAPSK=${PASS}|; s|^WPAPSK1=.*|WPAPSK1=${PASS}|" "$D2/mt7915.dbdc.b1.dat"
-            # 注意：.dat 由 wifi-profile 包自己 INSTALL_BIN 到 /etc/wireless/，
-            # 这里不要再通过 base-files 拷一份，否则会 file conflict（trying to overwrite）
+            # .dat 由 wifi-profile 包自己 INSTALL_BIN 到 /etc/wireless/，不要再通过 base-files 拷一份
             echo "已写入 MTK WiFi：2.4G=${S2G} 5G=${S5G}"
           else
             echo "未找到 $D2，跳过 WiFi 名称/密码"
@@ -268,6 +282,11 @@ jobs:
         working-directory: openwrt
         run: |
           cp ../${{ env.REAL_TARGET }}.config .config
+
+          # 追加用户指定的源码自带插件（空格分隔，见 PLUGINS.md / PLUGINS-immortalwrt.md）
+          for p in $PACKAGES; do
+            [ -n "$p" ] && echo "CONFIG_PACKAGE_${p}=y" >> .config
+          done
 
           # FRP：按用户选择加入服务端/客户端（仅路由器/旁路由）
           if [[ "$REAL_TARGET" != *switch* ]]; then
@@ -290,17 +309,20 @@ jobs:
               esac
             fi
           fi
-          
-          # IPTV（可选，仅路由器/旁路由）：rtp2httpd + igmpproxy
+
+          # IPTV（可选，仅路由器/旁路由）：rtp2httpd + igmpproxy（x86_64 走外部 feed，immortalwrt 源码自带）
           if [[ "$REAL_TARGET" != *switch* && "$ENABLE_IPTV" == "true" ]]; then
             echo 'CONFIG_PACKAGE_rtp2httpd=y' >> .config
             echo 'CONFIG_PACKAGE_luci-app-rtp2httpd=y' >> .config
             echo 'CONFIG_PACKAGE_igmpproxy=y' >> .config
           fi
 
-          # 根分区大小（CONFIG_TARGET_ROOTFS_PARTSIZE）已在各 *.config 里分别配置，
-          # 不再在这里统一覆盖，避免所有 VMDK 一样大、插件多时空间不够。
-          
+          # KMS（vlmcsd，可选，仅 x86_64 路由器/旁路由；diskman 已由 .config 控制，无需在此处理）
+          if [[ "$REAL_TARGET" == x86_64* && "$REAL_TARGET" != *switch* && "$ENABLE_KMS" == "true" ]]; then
+            echo 'CONFIG_PACKAGE_vlmcsd=y' >> .config
+            echo 'CONFIG_PACKAGE_luci-app-vlmcsd=y' >> .config
+          fi
+
           # 修复 weechat 的循环依赖（会让 defconfig 报错并丢配置，导致中文包等丢失）
           rm -rf package/feeds/packages/weechat package/feeds/luci/luci-app-weechat 2>/dev/null || true
 
@@ -318,9 +340,8 @@ jobs:
               ;;
           esac
 
-          # MTK 闭源 WiFi 驱动（可选，仅 CR660X 的 MT7915）：整套替换开源 WiFi 栈
-          if [[ "$REAL_TARGET" == CR660X* && "$ENABLE_MTK_WIFI" == "true" ]]; then
-            # 去掉开源 WiFi 栈（mt7915e / hostapd / iw / iwinfo / wifi-scripts），否则 /sbin/wifi 冲突
+          # MTK 闭源 WiFi 驱动（仅 CR660X）：固定使用闭源，整套替换开源 WiFi 栈
+          if [[ "$REAL_TARGET" == CR660X* ]]; then
             for p in kmod-mt7915e kmod-mt7915-firmware wpad-basic-mbedtls iw iwinfo libiwinfo-lua wifi-scripts; do
               sed -i "s|^CONFIG_PACKAGE_${p}=y|# CONFIG_PACKAGE_${p} is not set|" .config
             done
@@ -332,10 +353,10 @@ jobs:
 
           # 保险：删掉任何可能锁死工具链版本的行
           sed -i '/^CONFIG_GCC_VERSION=/d; /^CONFIG_GCC_USE_VERSION=/d; /^CONFIG_BINUTILS_VERSION=/d' .config
-          
+
           make defconfig
-          echo "=== 主题确认（应命中 luci-theme-7dollar=y）==="
-          grep -E "CONFIG_PACKAGE_luci-theme-7dollar=y" .config || echo "!!! 未找到 7dollar 主题"
+          echo "=== 主题确认（应命中 luci-theme-carbon=y）==="
+          grep -E "CONFIG_PACKAGE_luci-theme-carbon=y" .config || echo "!!! 未找到 carbon 主题"
           echo "=== 中文语言包确认（应命中 luci-i18n-base-zh-cn=y）==="
           if ! grep -q "CONFIG_PACKAGE_luci-i18n-base-zh-cn=y" .config; then
             echo "!!! defconfig 丢了中文语言包，强制补回"
@@ -419,7 +440,6 @@ jobs:
       - name: 上传固件
         uses: actions/upload-artifact@v7
         with:
-          # 这里改成了直接使用你选择的【中文】变量
-          name: mowrt-${{ env.FW_VERSION }}-${{ github.event.inputs.target }}
+          name: mowrt-${{ env.FW_VERSION }}-${{ env.DEVICE }}-${{ matrix.mode }}
           path: openwrt/bin/targets/*/*/*
           retention-days: 30
