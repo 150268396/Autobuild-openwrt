@@ -29,6 +29,11 @@ on:
         required: false
         type: boolean
         default: false
+      epgserver:
+        description: '编译 IPTV EPG 服务器（epgserver + luci-app-epgserver，仅路由器/旁路由）'
+        required: false
+        type: boolean
+        default: false
       frp:
         description: 'FRP 角色（仅路由器/旁路由）：不编译 / 服务端(frps) / 客户端(frpc) / 服务端加客户端'
         required: false
@@ -81,6 +86,7 @@ on:
 env:
   DEVICE: ${{ github.event.inputs.device }}
   ENABLE_IPTV: ${{ github.event.inputs.iptv }}
+  ENABLE_EPGSERVER: ${{ github.event.inputs.epgserver }}
   FRP_ROLE: ${{ github.event.inputs.frp }}
   CR660X_MODEL: ${{ github.event.inputs.cr660x_model }}
   PACKAGES: ${{ github.event.inputs.packages }}
@@ -168,6 +174,9 @@ jobs:
           cp files/30-sysinfo.sh openwrt/package/base-files/files/etc/profile.d/30-sysinfo.sh
           cp files/openwrt_release openwrt/package/base-files/files/etc/openwrt_release
           cp files/os-release openwrt/package/base-files/files/etc/os-release
+          # 本地包：IPTV EPG（epgserver + luci-app-epgserver，放到 package/ 即可被识别）
+          cp -r package-src/epgserver openwrt/package/epgserver
+          cp -r package-src/luci-app-epgserver openwrt/package/luci-app-epgserver
 
       # ---------- 4.7 MTK WiFi 适配（自动桥接 br-lan + SSID；已去掉界面汉化）----------
       - name: MTK WiFi 适配（自动桥接 br-lan + SSID）
@@ -222,6 +231,12 @@ jobs:
             echo 'CONFIG_PACKAGE_rtp2httpd=y' >> .config
             echo 'CONFIG_PACKAGE_luci-app-rtp2httpd=y' >> .config
             echo 'CONFIG_PACKAGE_igmpproxy=y' >> .config
+          fi
+
+          # EPG 服务器（可选，仅路由器/旁路由）
+          if [[ "$REAL_TARGET" != *switch* && "$ENABLE_EPGSERVER" == "true" ]]; then
+            echo 'CONFIG_PACKAGE_epgserver=y' >> .config
+            echo 'CONFIG_PACKAGE_luci-app-epgserver=y' >> .config
           fi
 
           # 修复 weechat 的循环依赖（会让 defconfig 报错并丢配置，导致中文包等丢失）
