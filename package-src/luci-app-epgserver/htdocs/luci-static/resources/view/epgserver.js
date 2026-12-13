@@ -349,6 +349,7 @@ return view.extend({
 		s.tab('general', _('General Settings'));
 		s.tab('schedule', _('Schedule'));
 		s.tab('routing', _('Interface & Routing'));
+		s.tab('advanced', _('高级配置'));
 
 		o = s.taboption('general', form.Value, 'data_dir', _('Data directory'),
 			_('Directory for JSON/config/cache files. Leave empty for the default.'));
@@ -421,6 +422,52 @@ return view.extend({
 		o.default = '1';
 		o.depends('route_enabled', '1');
 
+		o = s.taboption('advanced', form.DummyValue, '_jsoncfg');
+		o.remove = function() {};
+		o.renderWidget = function() {
+			const wrap = E('div');
+			const content = E('div');
+			const tabs = [
+				[ 'aliases', _('频道别名') ],
+				[ 'sources', _('外部 EPG 源') ],
+				[ 'groups', _('分组规则') ],
+				[ 'fcc', _('FCC 预设') ],
+				[ 'platform', _('默认平台') ],
+				[ 'settings', _('平台参数') ]
+			];
+			const tabbar = E('div', { 'style': 'display:flex;gap:.5em;flex-wrap:wrap;margin-bottom:.75em' });
+
+			function selectTab(key) {
+				content.innerHTML = '';
+				if (key === 'aliases') {
+					loadSection('aliases').then(function(d) { content.innerHTML = ''; content.appendChild(renderAliases(d)); }).catch(reportError);
+				}
+				else if (key === 'sources') {
+					loadSection('sources').then(function(d) { content.innerHTML = ''; content.appendChild(renderSources(d)); }).catch(reportError);
+				}
+				else if (key === 'platform') {
+					loadSection('platform').then(function(d) { content.innerHTML = ''; content.appendChild(renderPlatform(d)); }).catch(reportError);
+				}
+				else if (key === 'settings') {
+					content.appendChild(renderSettings());
+				}
+				else {
+					loadSection(key).then(function(d) { content.innerHTML = ''; content.appendChild(renderJsonEditor(key, d)); }).catch(reportError);
+				}
+			}
+
+			tabs.forEach(function(t) {
+				tabbar.appendChild(mkButton(t[1], '', function() { selectTab(t[0]); }));
+			});
+
+			wrap.appendChild(tabbar);
+			wrap.appendChild(content);
+
+			window.setTimeout(function() { selectTab('aliases'); }, 0);
+
+			return wrap;
+		};
+
 		s = m.section(form.NamedSection, '_tasks');
 		s.anonymous = true;
 		s.render = function() {
@@ -465,54 +512,6 @@ return view.extend({
 					'style': 'max-height:24em;overflow:auto;background:#f5f5f5;padding:.75em;border-radius:6px'
 				}, _('Loading...'))
 			]);
-		};
-
-		s = m.section(form.NamedSection, '_jsoncfg');
-		s.anonymous = true;
-		s.render = function() {
-			const wrap = E('div', { 'class': 'cbi-section' });
-			wrap.appendChild(E('h3', {}, _('高级配置（直接写入 JSON）')));
-
-			const content = E('div');
-			const tabs = [
-				[ 'aliases', _('频道别名') ],
-				[ 'sources', _('外部 EPG 源') ],
-				[ 'groups', _('分组规则') ],
-				[ 'fcc', _('FCC 预设') ],
-				[ 'platform', _('默认平台') ],
-				[ 'settings', _('平台参数') ]
-			];
-			const tabbar = E('div', { 'style': 'display:flex;gap:.5em;flex-wrap:wrap;margin-bottom:.75em' });
-
-			function selectTab(key) {
-				content.innerHTML = '';
-				if (key === 'aliases') {
-					loadSection('aliases').then(function(d) { content.innerHTML = ''; content.appendChild(renderAliases(d)); }).catch(reportError);
-				}
-				else if (key === 'sources') {
-					loadSection('sources').then(function(d) { content.innerHTML = ''; content.appendChild(renderSources(d)); }).catch(reportError);
-				}
-				else if (key === 'platform') {
-					loadSection('platform').then(function(d) { content.innerHTML = ''; content.appendChild(renderPlatform(d)); }).catch(reportError);
-				}
-				else if (key === 'settings') {
-					content.appendChild(renderSettings());
-				}
-				else {
-					loadSection(key).then(function(d) { content.innerHTML = ''; content.appendChild(renderJsonEditor(key, d)); }).catch(reportError);
-				}
-			}
-
-			tabs.forEach(function(t) {
-				tabbar.appendChild(mkButton(t[1], '', function() { selectTab(t[0]); }));
-			});
-
-			wrap.appendChild(tabbar);
-			wrap.appendChild(content);
-
-			window.setTimeout(function() { selectTab('aliases'); }, 0);
-
-			return wrap;
 		};
 
 		return m.render();
