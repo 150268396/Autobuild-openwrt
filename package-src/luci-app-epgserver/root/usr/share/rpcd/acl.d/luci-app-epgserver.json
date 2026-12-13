@@ -4,8 +4,8 @@
 		"read": {
 			"uci": [ "epgserver" ],
 			"file": {
-				"/var/log/epgserver.log": [ "read" ],
-				"/var/log/epgserver.log.1": [ "read" ],
+				"/tmp/log/epgserver.log": [ "read" ],
+				"/tmp/log/epgserver.log.1": [ "read" ],
 				"/tmp/epgserver.log": [ "read" ]
 			}
 		},

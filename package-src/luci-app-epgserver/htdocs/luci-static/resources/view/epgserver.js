@@ -83,11 +83,21 @@ function routeText() {
 function reportError(err) {
 	const message = (err && (err.message || err.toString())) || 'unknown error';
 
-	ui.addNotification(null, E('p', {}, message), 'error');
+	notify(message, 'error', 8000);
+}
+
+function notify(message, type, timeout) {
+	if (typeof ui.addTimeLimitedNotification === 'function')
+		return ui.addTimeLimitedNotification(null, E('p', {}, message),
+			timeout || 2500, type || 'info');
+
+	return ui.addNotification(null, E('p', {}, message), type || 'info');
 }
 
 function refreshLog() {
-	return fs.read('/var/log/epgserver.log').catch(function() {
+	/* /var 是指向 /tmp 的软链，rpcd 会按 realpath 校验 ACL，
+	   所以这里直接用解析后的真实路径读取。 */
+	return fs.read('/tmp/log/epgserver.log').catch(function() {
 		return fs.read('/tmp/epgserver.log').catch(function() {
 			return '';
 		});
@@ -98,7 +108,13 @@ function refreshLog() {
 			return;
 
 		const lines = String(data || '').split('\n');
-		el.textContent = lines.slice(-200).join('\n') || _('(empty)');
+		el.textContent = lines.slice(-300).join('\n') || _('(empty)');
+		el.scrollTop = el.scrollHeight;
+
+		const stamp = document.getElementById('epgserver_log_time');
+
+		if (stamp)
+			stamp.textContent = new Date().toLocaleTimeString();
 	});
 }
 
@@ -216,7 +232,7 @@ function renderAliases(data) {
 			out[k] = { name: ins[1].value.trim() || k, tvg_id: ins[2].value.trim() || k };
 		});
 		saveSection('aliases', out).then(function() {
-			ui.addNotification(null, E('p', {}, _('频道别名已保存')), 'info');
+			notify(_('频道别名已保存'));
 		}).catch(reportError);
 	}));
 
@@ -289,7 +305,7 @@ function renderSources(data) {
 			});
 		});
 		saveSection('sources', out).then(function() {
-			ui.addNotification(null, E('p', {}, _('外部 EPG 源已保存')), 'info');
+			notify(_('外部 EPG 源已保存'));
 		}).catch(reportError);
 	}));
 
@@ -334,12 +350,12 @@ function renderPlatform(data, ydCfg) {
 		const y = boxes.yd.checked;
 
 		if (!h && !z && !y) {
-			ui.addNotification(null, E('p', {}, _('至少选择一个平台')), 'error');
+			notify(_('至少选择一个平台'), 'error', 6000);
 			return;
 		}
 
 		if (h && z) {
-			ui.addNotification(null, E('p', {}, _('华为和中兴只能选一个（要同时用请选“全部”）')), 'error');
+			notify(_('华为和中兴只能选一个（要同时用请选“全部”）'), 'error', 6000);
 			return;
 		}
 
@@ -356,7 +372,7 @@ function renderPlatform(data, ydCfg) {
 
 			return saveSection('settings-yd', next);
 		}).then(function() {
-			ui.addNotification(null, E('p', {}, _('默认平台已保存')), 'info');
+			notify(_('默认平台已保存'));
 		}).catch(reportError);
 	});
 
@@ -381,11 +397,11 @@ function renderJsonEditor(section, data) {
 		let parsed;
 		try { parsed = JSON.parse(ta.value); }
 		catch (e) {
-			ui.addNotification(null, E('p', {}, _('JSON 格式错误: ') + e.message), 'error');
+			notify(_('JSON 格式错误: ') + e.message, 'error', 8000);
 			return;
 		}
 		saveSection(section, parsed).then(function() {
-			ui.addNotification(null, E('p', {}, _('已保存') + ' ' + section), 'info');
+			notify(_('已保存') + ' ' + section);
 		}).catch(reportError);
 	});
 
@@ -428,7 +444,7 @@ return view.extend({
 			ev = null;
 		}
 
-		ui.addNotification(null, E('p', {}, _('已提交任务：') + action + _('，请稍候查看日志')), 'info');
+		notify(_('已提交任务：') + action + _('，请稍候查看日志'));
 
 		return fs.write('/tmp/epgserver.trigger', action).then(function() {
 			return new Promise(function(resolve) {
@@ -437,13 +453,12 @@ return view.extend({
 		}).then(refreshLog).catch(function(err) {
 			const message = (err && (err.message || err.toString())) || 'unknown error';
 
-			ui.addNotification(null, E('p', {},
-				_('任务提交失败：') + action + ' — ' + message), 'error');
+			notify(_('任务提交失败：') + action + ' — ' + message, 'error', 8000);
 		});
 	},
 
 	handleApplyRoutes() {
-		ui.addNotification(null, E('p', {}, _('已提交：重新应用路由')), 'info');
+		notify(_('已提交：重新应用路由'));
 
 		return fs.write('/tmp/epgserver.trigger', 'routes').then(function() {
 			return new Promise(function(resolve) {
@@ -642,7 +657,7 @@ return view.extend({
 		s.render = function() {
 			L.Poll.add(function() {
 				return refreshLog();
-			});
+			}, 2);
 
 			refreshLog();
 
@@ -670,7 +685,13 @@ return view.extend({
 					}, [ _('Apply routes now') ])
 				]),
 				E('div', { 'style': 'display:flex;justify-content:space-between;align-items:center' }, [
-					E('h3', {}, _('Log')),
+					E('h3', {}, [
+						_('Log'), ' ',
+						E('small', {
+							'id': 'epgserver_log_time',
+							'style': 'font-weight:normal;color:#888'
+						}, '')
+					]),
 					E('button', {
 						'class': 'cbi-button cbi-button-reset',
 						'click': ui.createHandlerFn(self, 'handleRefresh')
