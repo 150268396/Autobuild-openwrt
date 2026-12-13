@@ -17,6 +17,14 @@ start_service() {
 	procd_close_instance
 }
 
+service_triggers() {
+	procd_add_reload_trigger "epgserver"
+}
+
+reload_service() {
+	/usr/sbin/epgserver-cron apply
+}
+
 stop_service() {
 	/usr/sbin/epgserver-cron clear
 }

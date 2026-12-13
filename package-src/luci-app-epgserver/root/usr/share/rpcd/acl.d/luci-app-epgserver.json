@@ -16,6 +16,8 @@
 				"/usr/bin/epgserver-async": [ "exec" ],
 				"/usr/bin/epgserver-job": [ "exec" ],
 				"/usr/sbin/epgserver-route": [ "exec" ],
+				"/tmp/log/epgserver.log": [ "write" ],
+				"/tmp/epgserver.log": [ "write" ],
 				"/tmp/epgserver.trigger": [ "write" ],
 				"/etc/init.d/epgserver": [ "exec" ],
 				"/etc/init.d/epgserver *": [ "exec" ]

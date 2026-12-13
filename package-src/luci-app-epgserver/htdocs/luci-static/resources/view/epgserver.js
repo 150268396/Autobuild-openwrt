@@ -467,20 +467,6 @@ return view.extend({
 		}).catch(reportError);
 	},
 
-	handleSaveApply(ev, mode) {
-		return this.handleSave(ev).then(function() {
-			return callUciCommit('epgserver').catch(function() {});
-		}).then(function() {
-			return fs.write('/tmp/epgserver.trigger', 'reload').catch(function() {});
-		}).then(function() {
-			return new Promise(function(resolve) {
-				window.setTimeout(resolve, 1500);
-			});
-		}).then(function() {
-			return ui.changes.apply(mode == '0');
-		});
-	},
-
 	render() {
 		let m, s, o;
 		const self = this;
@@ -692,10 +678,16 @@ return view.extend({
 							'style': 'font-weight:normal;color:#888'
 						}, '')
 					]),
-					E('button', {
-						'class': 'cbi-button cbi-button-reset',
-						'click': ui.createHandlerFn(self, 'handleRefresh')
-					}, [ _('Refresh log') ])
+					E('div', { 'style': 'display:flex;gap:.5em' }, [
+						E('button', {
+							'class': 'cbi-button cbi-button-reset',
+							'click': ui.createHandlerFn(self, 'handleRefresh')
+						}, [ _('刷新日志') ]),
+						E('button', {
+							'class': 'cbi-button cbi-button-remove',
+							'click': ui.createHandlerFn(self, 'handleClearLog')
+						}, [ _('清空日志') ])
+					])
 				]),
 				E('pre', {
 					'id': 'epgserver_log',
@@ -709,5 +701,14 @@ return view.extend({
 
 	handleRefresh() {
 		return refreshLog();
+	},
+
+	handleClearLog() {
+		return fs.write('/tmp/log/epgserver.log', '').catch(function() {
+			return fs.write('/tmp/epgserver.log', '');
+		}).then(function() {
+			notify(_('日志已清空'));
+			return refreshLog();
+		}).catch(reportError);
 	}
 });
