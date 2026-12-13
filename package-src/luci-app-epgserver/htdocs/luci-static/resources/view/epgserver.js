@@ -463,30 +463,6 @@ function fieldIsSecret(key) {
 	return /key|token|auth|secret|password/i.test(key);
 }
 
-function mkFieldRow(labelText, hint, input) {
-	const row = document.createElement('div');
-	row.style.display = 'flex';
-	row.style.alignItems = 'center';
-	row.style.gap = '.6em';
-	row.style.marginBottom = '.4em';
-
-	const label = document.createElement('label');
-	label.textContent = labelText;
-	label.title = hint || labelText;
-	label.style.flex = '0 0 13em';
-	label.style.color = '#555';
-
-	const box = document.createElement('div');
-	box.style.flex = '1';
-	box.style.minWidth = '0';
-	box.appendChild(input);
-
-	row.appendChild(label);
-	row.appendChild(box);
-
-	return row;
-}
-
 function mkFieldCell(labelText, hint, input) {
 	const cell = document.createElement('div');
 	cell.style.minWidth = '0';
@@ -635,8 +611,15 @@ function renderGroups(data) {
 	autoApply.type = 'checkbox';
 	autoApply.checked = !!cfg.auto_apply;
 
+	const top = document.createElement('div');
+	top.style.display = 'grid';
+	top.style.gridTemplateColumns = 'repeat(auto-fill, minmax(22em, 1fr))';
+	top.style.gap = '.7em 1em';
+	top.appendChild(mkFieldCell(_('默认分组'), 'default_group', defaultGroup));
+	top.appendChild(mkFieldCell(_('自动应用'), 'auto_apply', autoApply));
+
 	const t = mkTable([ _('分组名'), _('匹配方式'), _('关键词'), _('频道'), _('优先级'), _('启用'), '' ],
-		[ '9em', '6.5em', null, null, '5em', '4em' ], 780);
+		[ '8em', '6em', null, null, '4.5em', '3.5em' ], 560);
 
 	function addRow(rule) {
 		rule = rule || {};
@@ -717,8 +700,7 @@ function renderGroups(data) {
 
 	return E('div', {}, [
 		E('p', { 'class': 'cbi-value-description' }, _('按关键词或频道名把频道归到分组；优先级数字越小越先匹配。')),
-		mkFieldRow(_('默认分组'), 'default_group', defaultGroup),
-		mkFieldRow(_('自动应用'), 'auto_apply', autoApply),
+		top,
 		E('div', { 'style': 'margin:.6em 0' }, [ t.table ]),
 		E('div', { 'style': 'display:flex;gap:.5em' }, [ add, save ]),
 		advanced
@@ -739,13 +721,18 @@ function renderFcc(data) {
 	const proxy = document.createElement('input');
 	proxy.type = 'text';
 	proxy.value = cfg.rtp_proxy || '';
-	proxy.style.width = '100%';
+	proxy.style.width = '18em';
+	proxy.style.maxWidth = '100%';
 	proxy.style.boxSizing = 'border-box';
 
 	const active = document.createElement('select');
+	active.style.width = 'auto';
 	active.style.maxWidth = '100%';
 
-	const t = mkTable([ _('预设名称'), _('服务器地址'), '' ], [ '10em', null, '5em' ], 460);
+	const t = mkTable([ _('预设名称'), _('服务器地址'), '' ], [ '10em', '18em', '5em' ], 460);
+
+	/* 表格按内容宽度即可，不要拉满整行 */
+	t.table.children[0].style.width = 'auto';
 
 	function rows() {
 		const out = [];
@@ -792,10 +779,14 @@ function renderFcc(data) {
 		const tr = document.createElement('tr');
 
 		const td1 = document.createElement('td');
-		td1.appendChild(mkInput(preset.name || '', '中国电信'));
+		const nameInput = mkInput(preset.name || '', '中国电信');
+		nameInput.style.width = '10em';
+		td1.appendChild(nameInput);
 
 		const td2 = document.createElement('td');
-		td2.appendChild(mkInput(preset.server || '', 'http://...'));
+		const serverInput = mkInput(preset.server || '', '117.173.42.19:8027');
+		serverInput.style.width = '18em';
+		td2.appendChild(serverInput);
 
 		const td3 = document.createElement('td');
 		td3.appendChild(mkButton(_('删除'), 'cbi-button-remove', function() {
@@ -840,14 +831,20 @@ function renderFcc(data) {
 	advanced.appendChild(E('summary', { 'style': 'cursor:pointer;color:#666' }, _('高级：以 JSON 编辑')));
 	advanced.appendChild(renderJsonEditor('fcc', data));
 
+	const top = document.createElement('div');
+	top.style.display = 'grid';
+	top.style.gridTemplateColumns = 'repeat(auto-fill, minmax(20em, 1fr))';
+	top.style.gap = '.7em 1em';
+	top.appendChild(mkFieldCell(_('启用 FCC'), 'enabled', enabled));
+	top.appendChild(mkFieldCell(_('当前使用的预设'), 'active', active));
+	top.appendChild(mkFieldCell(_('启用 RTP 代理'), 'rtp_proxy_enabled', proxyEnabled));
+	top.appendChild(mkFieldCell(_('RTP 代理地址'), 'rtp_proxy', proxy));
+
 	return E('div', {}, [
 		E('p', { 'class': 'cbi-value-description' }, _('FCC（快速频道切换）服务器预设，每个运营商一条。')),
-		mkFieldRow(_('启用 FCC'), 'enabled', enabled),
-		mkFieldRow(_('当前使用的预设'), 'active', active),
+		top,
 		E('div', { 'style': 'margin:.6em 0' }, [ t.table ]),
 		E('div', { 'style': 'display:flex;gap:.5em' }, [ add ]),
-		mkFieldRow(_('启用 RTP 代理'), 'rtp_proxy_enabled', proxyEnabled),
-		mkFieldRow(_('RTP 代理地址'), 'rtp_proxy', proxy),
 		E('div', { 'style': 'margin-top:.6em' }, [ save ]),
 		advanced
 	]);
