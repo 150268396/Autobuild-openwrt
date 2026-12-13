@@ -87,10 +87,16 @@ jobs:
           CONFIG_PACKAGE_epgserver=y
           CONFIG_PACKAGE_luci-app-epgserver=y
           EOF
+          # 修复 weechat 循环依赖（避免 defconfig 报 recursive dependency）
+          rm -rf package/feeds/packages/weechat package/feeds/luci/luci-app-weechat 2>/dev/null || true
           make defconfig
 
           echo "=== 确认两个包已选中 ==="
           grep -E 'CONFIG_PACKAGE_(epgserver|luci-app-epgserver)=y' .config || echo "!! 未选中"
+
+          # 先构建 host 工具：lua 解压需要 staging_dir/host/bin/libdeflate-gzip
+          echo "=== 构建 host 工具 ==="
+          make tools/install -j$(nproc)
 
           # luci.mk 编译 .po 需要 po2lmo（由 luci-base 提供），先把它编出来
           echo "=== 编译 luci-base（提供 po2lmo）==="
