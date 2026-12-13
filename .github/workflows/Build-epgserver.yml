@@ -1,8 +1,10 @@
 # ============================================================
 #  只编译 epgserver 插件（epgserver + luci-app-epgserver）
-#  - 用 OpenWrt SDK（自带预编译工具链），只编这两个包，几分钟出 .apk
-#  - 不用再 make prepare 建整套工具链（那是整机编译最耗时的部分）
-#  - 产物是 PKGARCH:=all，x86_64 SDK 编出来的 .apk 通用于 CR660X / Newifi_D2
+#  - 用 OpenWrt SDK（自带预编译工具链）
+#  - 用 actions/cache 缓存「SDK + 已编译依赖（python3/openssl/内核等）」：
+#      第一次：下载 SDK + 编依赖 + 编插件 + 存缓存（约 30-40 分钟）
+#      之后：  恢复缓存 + 只编插件（约 3-5 分钟）
+#  - 产物：all 架构 .apk，通用于 x86_64 / CR660X / Newifi_D2
 # ============================================================
 
 name: 编译 epgserver 插件
@@ -33,7 +35,7 @@ env:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
 
     steps:
       - name: 检出仓库
@@ -56,7 +58,16 @@ jobs:
             m4 ninja-build patch pkgconf python3 python3-pyelftools python3-setuptools \
             quilt rsync scons subversion swig time texinfo unzip wget xsltproc zstd
 
-      - name: 下载并解压 OpenWrt SDK
+      # 缓存整个 sdk 目录（含已编译的依赖 python3/openssl/内核等）
+      - name: 恢复 SDK 缓存（含已编译依赖）
+        id: sdk-cache
+        uses: actions/cache@v4
+        with:
+          path: sdk
+          key: epgserver-sdk-${{ env.SRC }}-${{ env.FW_VERSION }}-v1
+
+      - name: 下载并解压 SDK（缓存未命中时）
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
         run: |
           case "$SRC" in
             openwrt)     BASE="https://downloads.openwrt.org/releases/$FW_VERSION/targets/x86/64" ;;
@@ -69,33 +80,38 @@ jobs:
           echo "SDK=$SDK"
           curl -fsSL "$BASE/$SDK" -o "$SDK"
           tar -xf "$SDK"
-          rm -f "$SDK"   # 删掉 tarball，避免后面 cd openwrt-sdk-* 匹配到两个
-
-      - name: 集成 epgserver 包（feeds + 本地包）
-        run: |
-          cd openwrt-sdk-*
+          rm -f "$SDK"
+          mv openwrt-sdk-* sdk
+          cd sdk
           ./scripts/feeds update -a
           ./scripts/feeds install -a
-          # 本地包：Makefile 用绝对 include，放 package/ 下即可
+
+      - name: 集成 epgserver 包（覆盖成本地最新源码）
+        run: |
+          cd sdk
           mkdir -p package/epgserver package/luci-app-epgserver
           cp -r ../package-src/epgserver/. package/epgserver/
           cp -r ../package-src/luci-app-epgserver/. package/luci-app-epgserver/
 
       - name: 配置并只编译 epgserver 两个包
         run: |
-          cd openwrt-sdk-*
+          cd sdk
           rm -rf package/feeds/packages/weechat package/feeds/luci/luci-app-weechat 2>/dev/null || true
           echo 'CONFIG_PACKAGE_epgserver=y' >> .config
           echo 'CONFIG_PACKAGE_luci-app-epgserver=y' >> .config
           make defconfig
           grep -E 'CONFIG_PACKAGE_(epgserver|luci-app-epgserver)=y' .config || echo "!! 未选中"
+          # 依赖若已在缓存里（.built 标记存在），make 会自动跳过；只编这两个包
           make package/epgserver/compile -j1 V=s
           make package/luci-app-epgserver/compile -j1 V=s
 
-      - name: 上传插件包
+      - name: 上传插件包（只传 epgserver 相关）
         uses: actions/upload-artifact@v7
         with:
           name: epgserver-${{ env.FW_VERSION }}
-          path: openwrt-sdk-*/bin/packages/**/*
+          path: |
+            sdk/bin/packages/**/epgserver*
+            sdk/bin/packages/**/luci-app-epgserver*
+            sdk/bin/packages/**/luci-i18n-epgserver*
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 7
