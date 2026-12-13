@@ -34,6 +34,18 @@ done
 uci -q delete epgserver.main.iface
 uci -q delete epgserver.main.route_prefix
 uci -q delete epgserver.main.route_use_gateway
+
+# 旧的 actions 是逗号字符串，界面用的是多选列表，转成 list
+old_actions=$(uci -q get epgserver.main.actions)
+case "$old_actions" in
+	*,*)
+		uci -q delete epgserver.main.actions
+		for a in $(echo "$old_actions" | tr ',' ' '); do
+			uci -q add_list "epgserver.main.actions=$a"
+		done
+		;;
+esac
+
 uci -q commit epgserver
 
 exit 0

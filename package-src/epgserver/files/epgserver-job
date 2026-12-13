@@ -69,8 +69,8 @@ if [ "$1" = "cron" ]; then
 	/usr/sbin/epgserver-route apply >> "$LOG" 2>&1
 
 	old_ifs="$IFS"
-	IFS=','
-	set -- $actions
+	IFS=' '
+	set -- $(echo "$actions" | tr ',' ' ')
 	IFS="$old_ifs"
 
 	for action in "$@"; do

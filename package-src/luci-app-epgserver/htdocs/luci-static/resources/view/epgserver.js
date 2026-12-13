@@ -408,6 +408,185 @@ function renderJsonEditor(section, data) {
 	return E('div', {}, [ ta, E('div', { 'style': 'margin-top:.6em' }, [ btn ]) ]);
 }
 
+const FIELD_LABELS = {
+	enabled: '启用',
+	platform: '平台标识',
+	AuthenticationIP: '认证服务器',
+	key: '认证 Key',
+	UserID: 'UserID',
+	mac: 'MAC 地址',
+	STBID: 'STBID',
+	ip: '机顶盒 IP',
+	StbIP: '机顶盒 IP',
+	STBType: 'STB 型号',
+	STBVersion: 'STB 版本',
+	UserAgent: 'User-Agent',
+	Authenticator: 'Authenticator',
+	auth_require_key: '认证需要 Key',
+	RTP2HTTPD: 'rtp2httpd 地址',
+	r2h_token: 'rtp2httpd Token',
+	enable_group: '按分组过滤',
+	templateName: '模板名',
+	areaId: '区域 ID',
+	epg_server_url: 'EPG 服务器地址',
+	epgname: 'EPG 文件名',
+	logo_url: '台标地址',
+	merge_output_files: '合并输出文件',
+	epg_days: '抓取天数',
+	server: '服务器地址',
+	UserToken: 'UserToken',
+	UserGroupNMB: '用户组号',
+	EPGGroupNMB: 'EPG 组号',
+	LastTermno: '最后终端号',
+	stbinfo: 'STB 信息',
+	live_proxy: '直播代理地址',
+	replay_proxy: '回看代理地址',
+	rtsp_proxy_enabled: '启用 RTSP 代理',
+	rtsp_proxy_port: 'RTSP 代理端口',
+	rtsp_upstream: 'RTSP 上游地址',
+	rtsp_upstream_port: 'RTSP 上游端口',
+	rtsp_proxy_bad_server: 'RTSP 备用服务器',
+	PROXY_PREFIX: '代理前缀',
+	USER_ID: '用户 ID',
+	EPG_UID: 'EPG UID',
+	USER_TOKEN: '用户 Token',
+	YAUTH: 'YAUTH',
+	URL_SEARCH: '搜索接口地址',
+	BIMS_ABILITY_STRING: 'BIMS 能力串'
+};
+
+function fieldLabel(key) {
+	return FIELD_LABELS[key] || key;
+}
+
+function fieldIsSecret(key) {
+	return /key|token|auth|secret|password/i.test(key);
+}
+
+function mkFieldRow(labelText, hint, input) {
+	const row = document.createElement('div');
+	row.style.display = 'flex';
+	row.style.alignItems = 'center';
+	row.style.gap = '.6em';
+	row.style.marginBottom = '.4em';
+
+	const label = document.createElement('label');
+	label.textContent = labelText;
+	label.title = hint || labelText;
+	label.style.flex = '0 0 13em';
+	label.style.color = '#555';
+
+	const box = document.createElement('div');
+	box.style.flex = '1';
+	box.style.minWidth = '0';
+	box.appendChild(input);
+
+	row.appendChild(label);
+	row.appendChild(box);
+
+	return row;
+}
+
+function mkFieldCell(labelText, hint, input) {
+	const cell = document.createElement('div');
+	cell.style.minWidth = '0';
+
+	const label = document.createElement('label');
+	label.textContent = labelText;
+	label.title = hint || labelText;
+
+	if (input.type === 'checkbox') {
+		cell.style.display = 'flex';
+		cell.style.alignItems = 'center';
+		cell.style.gap = '.4em';
+		cell.appendChild(input);
+		label.style.margin = '0';
+		cell.appendChild(label);
+	}
+	else {
+		label.style.display = 'block';
+		label.style.fontSize = '12px';
+		label.style.color = '#666';
+		label.style.marginBottom = '.15em';
+		cell.appendChild(label);
+		cell.appendChild(input);
+	}
+
+	return cell;
+}
+
+function renderPlatformForm(platform, data) {
+	const fields = document.createElement('div');
+	const inputs = [];
+
+	fields.style.display = 'grid';
+	fields.style.gridTemplateColumns = 'repeat(auto-fill, minmax(22em, 1fr))';
+	fields.style.gap = '.7em 1em';
+
+	Object.keys(data || {}).forEach(function(key) {
+		const val = data[key];
+
+		if (val !== null && typeof val === 'object')
+			return;
+
+		const el = document.createElement('input');
+
+		if (typeof val === 'boolean') {
+			el.type = 'checkbox';
+			el.checked = val;
+		}
+		else if (typeof val === 'number') {
+			el.type = 'number';
+			el.value = val;
+			el.style.width = '8em';
+		}
+		else {
+			el.type = fieldIsSecret(key) ? 'password' : 'text';
+			el.value = (val == null) ? '' : String(val);
+			el.style.width = '100%';
+			el.style.boxSizing = 'border-box';
+		}
+
+		el.dataset.key = key;
+		inputs.push(el);
+		fields.appendChild(mkFieldCell(fieldLabel(key), key, el));
+	});
+
+	const save = mkButton(_('保存'), 'cbi-button-apply', function() {
+		const out = {};
+
+		Object.keys(data || {}).forEach(function(k) {
+			out[k] = data[k];
+		});
+
+		inputs.forEach(function(el) {
+			const k = el.dataset.key;
+
+			if (el.type === 'checkbox')
+				out[k] = el.checked;
+			else if (el.type === 'number')
+				out[k] = Number(el.value) || 0;
+			else
+				out[k] = el.value;
+		});
+
+		saveSection('settings-' + platform, out).then(function() {
+			notify(_('平台参数已保存'));
+		}).catch(reportError);
+	});
+
+	const advanced = document.createElement('details');
+	advanced.style.marginTop = '.6em';
+	advanced.appendChild(E('summary', { 'style': 'cursor:pointer;color:#666' }, _('高级：以 JSON 编辑')));
+	advanced.appendChild(renderJsonEditor('settings-' + platform, data));
+
+	return E('div', {}, [
+		fields,
+		E('div', { 'style': 'margin-top:.6em' }, [ save ]),
+		advanced
+	]);
+}
+
 function renderSettings() {
 	const sel = document.createElement('select');
 	sel.style.maxWidth = '100%';
@@ -423,7 +602,7 @@ function renderSettings() {
 		holder.appendChild(E('p', {}, _('加载中...')));
 		loadSection('settings-' + platform).then(function(data) {
 			holder.innerHTML = '';
-			holder.appendChild(renderJsonEditor('settings-' + platform, data));
+			holder.appendChild(renderPlatformForm(platform, data || {}));
 		}).catch(reportError);
 	}
 
@@ -431,12 +610,248 @@ function renderSettings() {
 	load(sel.value);
 
 	return E('div', {}, [
-		E('p', { 'class': 'cbi-value-description' }, _('各平台的抓包参数（JSON）。')),
+		E('p', { 'class': 'cbi-value-description' }, _('各平台的抓包参数，按字段填写即可。')),
 		E('div', { 'style': 'margin-bottom:.6em' }, [ sel ]),
 		holder
 	]);
 }
 
+function splitFieldList(text) {
+	return String(text || '').split(/[,，\s]+/).filter(function(x) {
+		return x;
+	});
+}
+
+function renderGroups(data) {
+	const cfg = data || {};
+
+	const defaultGroup = document.createElement('input');
+	defaultGroup.type = 'text';
+	defaultGroup.value = cfg.default_group || '';
+	defaultGroup.style.width = '100%';
+	defaultGroup.style.boxSizing = 'border-box';
+
+	const autoApply = document.createElement('input');
+	autoApply.type = 'checkbox';
+	autoApply.checked = !!cfg.auto_apply;
+
+	const t = mkTable([ _('分组名'), _('匹配方式'), _('关键词'), _('频道'), _('优先级'), _('启用'), '' ],
+		[ '9em', '6.5em', null, null, '5em', '4em' ], 780);
+
+	function addRow(rule) {
+		rule = rule || {};
+
+		const tr = document.createElement('tr');
+
+		const td1 = document.createElement('td');
+		td1.appendChild(mkInput(rule.name || '', '新闻'));
+
+		const td2 = document.createElement('td');
+		td2.appendChild(mkSelect([ 'keyword', 'channel' ], rule.match_type || 'keyword'));
+
+		const td3 = document.createElement('td');
+		td3.appendChild(mkInput((rule.keywords || []).join(', '), '新闻, 体育'));
+
+		const td4 = document.createElement('td');
+		td4.appendChild(mkInput((rule.channels || []).join(', '), 'CCTV1, CCTV2'));
+
+		const td5 = document.createElement('td');
+		td5.appendChild(mkInput(String(rule.priority == null ? 100 : rule.priority)));
+
+		const td6 = document.createElement('td');
+		const en = document.createElement('input');
+		en.type = 'checkbox';
+		en.checked = rule.enabled !== false;
+		td6.appendChild(en);
+
+		const td7 = document.createElement('td');
+		td7.appendChild(mkButton(_('删除'), 'cbi-button-remove', function() { tr.remove(); }));
+
+		tr.appendChild(td1); tr.appendChild(td2); tr.appendChild(td3);
+		tr.appendChild(td4); tr.appendChild(td5); tr.appendChild(td6); tr.appendChild(td7);
+
+		t.tbody.appendChild(tr);
+	}
+
+	(cfg.rules || []).forEach(addRow);
+
+	const save = mkButton(_('保存'), 'cbi-button-apply', function() {
+		const out = {};
+
+		Object.keys(cfg).forEach(function(k) {
+			out[k] = cfg[k];
+		});
+
+		out.default_group = defaultGroup.value.trim();
+		out.auto_apply = autoApply.checked;
+		out.rules = [];
+
+		t.tbody.querySelectorAll('tr').forEach(function(tr) {
+			const ins = tr.querySelectorAll('input, select');
+			const name = ins[0].value.trim();
+
+			if (!name)
+				return;
+
+			out.rules.push({
+				name: name,
+				match_type: ins[1].value,
+				keywords: splitFieldList(ins[2].value),
+				channels: splitFieldList(ins[3].value),
+				priority: Number(ins[4].value) || 0,
+				enabled: ins[5].checked
+			});
+		});
+
+		saveSection('groups', out).then(function() {
+			notify(_('分组规则已保存'));
+		}).catch(reportError);
+	});
+
+	const add = mkButton(_('添加一行'), 'cbi-button-add', function() { addRow({}); });
+
+	const advanced = document.createElement('details');
+	advanced.style.marginTop = '.6em';
+	advanced.appendChild(E('summary', { 'style': 'cursor:pointer;color:#666' }, _('高级：以 JSON 编辑')));
+	advanced.appendChild(renderJsonEditor('groups', data));
+
+	return E('div', {}, [
+		E('p', { 'class': 'cbi-value-description' }, _('按关键词或频道名把频道归到分组；优先级数字越小越先匹配。')),
+		mkFieldRow(_('默认分组'), 'default_group', defaultGroup),
+		mkFieldRow(_('自动应用'), 'auto_apply', autoApply),
+		E('div', { 'style': 'margin:.6em 0' }, [ t.table ]),
+		E('div', { 'style': 'display:flex;gap:.5em' }, [ add, save ]),
+		advanced
+	]);
+}
+
+function renderFcc(data) {
+	const cfg = data || {};
+
+	const enabled = document.createElement('input');
+	enabled.type = 'checkbox';
+	enabled.checked = !!cfg.enabled;
+
+	const proxyEnabled = document.createElement('input');
+	proxyEnabled.type = 'checkbox';
+	proxyEnabled.checked = !!cfg.rtp_proxy_enabled;
+
+	const proxy = document.createElement('input');
+	proxy.type = 'text';
+	proxy.value = cfg.rtp_proxy || '';
+	proxy.style.width = '100%';
+	proxy.style.boxSizing = 'border-box';
+
+	const active = document.createElement('select');
+	active.style.maxWidth = '100%';
+
+	const t = mkTable([ _('预设名称'), _('服务器地址'), '' ], [ '10em', null, '5em' ], 460);
+
+	function rows() {
+		const out = [];
+
+		t.tbody.querySelectorAll('tr').forEach(function(tr) {
+			const ins = tr.querySelectorAll('input');
+			const name = ins[0].value.trim();
+
+			if (!name)
+				return;
+
+			out.push({ name: name, server: ins[1].value.trim() });
+		});
+
+		return out;
+	}
+
+	function refreshActive() {
+		const cur = active.value || cfg.active || '';
+
+		while (active.firstChild)
+			active.removeChild(active.firstChild);
+
+		const none = document.createElement('option');
+		none.value = '';
+		none.textContent = _('（不指定）');
+		active.appendChild(none);
+
+		rows().forEach(function(p) {
+			const o = document.createElement('option');
+			o.value = p.name;
+			o.textContent = p.name;
+			active.appendChild(o);
+		});
+
+		active.value = cur;
+		if (!active.value)
+			active.value = '';
+	}
+
+	function addRow(preset) {
+		preset = preset || {};
+
+		const tr = document.createElement('tr');
+
+		const td1 = document.createElement('td');
+		td1.appendChild(mkInput(preset.name || '', '中国电信'));
+
+		const td2 = document.createElement('td');
+		td2.appendChild(mkInput(preset.server || '', 'http://...'));
+
+		const td3 = document.createElement('td');
+		td3.appendChild(mkButton(_('删除'), 'cbi-button-remove', function() {
+			tr.remove();
+			refreshActive();
+		}));
+
+		tr.appendChild(td1); tr.appendChild(td2); tr.appendChild(td3);
+		t.tbody.appendChild(tr);
+
+		refreshActive();
+	}
+
+	(cfg.presets || []).forEach(addRow);
+	refreshActive();
+
+	const add = mkButton(_('添加一行'), 'cbi-button-add', function() {
+		addRow({});
+		refreshActive();
+	});
+
+	const save = mkButton(_('保存'), 'cbi-button-apply', function() {
+		const out = {};
+
+		Object.keys(cfg).forEach(function(k) {
+			out[k] = cfg[k];
+		});
+
+		out.enabled = enabled.checked;
+		out.rtp_proxy_enabled = proxyEnabled.checked;
+		out.rtp_proxy = proxy.value.trim();
+		out.presets = rows();
+		out.active = active.value || (out.presets[0] ? out.presets[0].name : '');
+
+		saveSection('fcc', out).then(function() {
+			notify(_('FCC 预设已保存'));
+		}).catch(reportError);
+	});
+
+	const advanced = document.createElement('details');
+	advanced.style.marginTop = '.6em';
+	advanced.appendChild(E('summary', { 'style': 'cursor:pointer;color:#666' }, _('高级：以 JSON 编辑')));
+	advanced.appendChild(renderJsonEditor('fcc', data));
+
+	return E('div', {}, [
+		E('p', { 'class': 'cbi-value-description' }, _('FCC（快速频道切换）服务器预设，每个运营商一条。')),
+		mkFieldRow(_('启用 FCC'), 'enabled', enabled),
+		mkFieldRow(_('当前使用的预设'), 'active', active),
+		E('div', { 'style': 'margin:.6em 0' }, [ t.table ]),
+		E('div', { 'style': 'display:flex;gap:.5em' }, [ add ]),
+		mkFieldRow(_('启用 RTP 代理'), 'rtp_proxy_enabled', proxyEnabled),
+		mkFieldRow(_('RTP 代理地址'), 'rtp_proxy', proxy),
+		E('div', { 'style': 'margin-top:.6em' }, [ save ]),
+		advanced
+	]);
+}
 return view.extend({
 	handleTask(ev, action) {
 		if (typeof ev === 'string') {
@@ -536,6 +951,16 @@ return view.extend({
 
 		o.depends('enabled', '1');
 
+		o = s.taboption('schedule', form.MultiValue, 'actions', _('定时执行的动作'),
+			_('按勾选顺序依次执行；没勾的动作不会被定时任务执行，但页面上仍可手动点。'));
+		o.default = [ 'epg', 'generate' ];
+		o.value('channels', _('抓取频道'));
+		o.value('epg', _('抓取 EPG'));
+		o.value('generate', _('生成 XMLTV / M3U'));
+		o.value('external', _('抓取外部 EPG'));
+		o.value('cleanup', _('清理缓存'));
+		o.depends('enabled', '1');
+
 		o = s.taboption('routing', form.Flag, 'route_enabled', _('Enable route injection'));
 		o.default = '0';
 		o.rmempty = false;
@@ -611,6 +1036,12 @@ return view.extend({
 				else if (key === 'settings') {
 					content.appendChild(renderSettings());
 				}
+				else if (key === 'groups') {
+					loadSection('groups').then(function(d) { content.innerHTML = ''; content.appendChild(renderGroups(d)); }).catch(reportError);
+				}
+				else if (key === 'fcc') {
+					loadSection('fcc').then(function(d) { content.innerHTML = ''; content.appendChild(renderFcc(d)); }).catch(reportError);
+				}
 				else {
 					loadSection(key).then(function(d) { content.innerHTML = ''; content.appendChild(renderJsonEditor(key, d)); }).catch(reportError);
 				}
@@ -647,9 +1078,10 @@ return view.extend({
 
 			refreshLog();
 
-			const button = function(action, title, style) {
+			const button = function(action, title, style, hint) {
 				return E('button', {
 					'class': 'cbi-button ' + (style || ''),
+					'title': hint || title,
 					'click': function() { return self.handleTask(action); }
 				}, [ title ]);
 			};
@@ -659,14 +1091,25 @@ return view.extend({
 				E('p', {}, [ _('定时任务：'), E('strong', {}, scheduleText()) ]),
 				E('p', {}, [ _('路由注入：'), E('strong', {}, routeText()) ]),
 				E('div', { 'style': 'display:flex;gap:.5em;flex-wrap:wrap;margin-bottom:.75em' }, [
-					button('channels', _('Fetch channels'), 'cbi-button-apply'),
-					button('epg', _('Fetch EPG'), 'cbi-button-apply'),
-					button('generate', _('Generate XMLTV / M3U')),
-					button('external', _('Fetch external EPG')),
-					button('cleanup', _('Cleanup cache')),
-					button('status', _('Status')),
+					button('channels', _('Fetch channels'), 'cbi-button-apply',
+						_('抓取当前平台（或全部平台）的频道列表，写入频道缓存，供生成 M3U 使用。')),
+					button('epg', _('Fetch EPG'), 'cbi-button-apply',
+						_('按“抓取天数”抓取节目单（EPG），存入缓存；生成的 XMLTV 就来自这里。')),
+					button('generate', _('Generate XMLTV / M3U'),
+						'',
+						_('把已缓存的频道和节目单合并，生成 epg.xml 与 iptv.m3u 到 Web 输出目录。')),
+					button('external', _('Fetch external EPG'),
+						'',
+						_('下载“高级配置 → 外部 EPG 源”里启用的源，解析后并入 EPG。')),
+					button('cleanup', _('Cleanup cache'),
+						'',
+						_('删除旧的频道缓存和 EPG 缓存文件，不影响已生成的输出文件。')),
+					button('status', _('Status'),
+						'',
+						_('查看各平台状态、缓存数量、输出目录和最终文件路径。')),
 					E('button', {
 						'class': 'cbi-button cbi-button-reset',
+						'title': _('立即按“接口与路由”里的规则重新添加 IPTV 网段路由。'),
 						'click': ui.createHandlerFn(self, 'handleApplyRoutes')
 					}, [ _('Apply routes now') ])
 				]),
@@ -681,10 +1124,12 @@ return view.extend({
 					E('div', { 'style': 'display:flex;gap:.5em' }, [
 						E('button', {
 							'class': 'cbi-button cbi-button-reset',
+							'title': _('立即读取一次日志文件（平时每 2 秒自动刷新）'),
 							'click': ui.createHandlerFn(self, 'handleRefresh')
 						}, [ _('刷新日志') ]),
 						E('button', {
 							'class': 'cbi-button cbi-button-remove',
+							'title': _('清空日志文件内容，之后的任务输出会重新写入'),
 							'click': ui.createHandlerFn(self, 'handleClearLog')
 						}, [ _('清空日志') ])
 					])
