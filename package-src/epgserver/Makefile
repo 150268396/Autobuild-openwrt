@@ -44,7 +44,7 @@ endef
 
 define Package/epgserver/install
 	$(INSTALL_DIR) $(1)/usr/lib/epgserver
-	$(CP) $(PKG_BUILD_DIR)/. $(1)/usr/lib/epgserver/
+	$(CP) ./src/. $(1)/usr/lib/epgserver/
 	$(INSTALL_DIR) $(1)/usr/bin
 	$(INSTALL_BIN) ./files/epgserver $(1)/usr/bin/epgserver
 	$(INSTALL_BIN) ./files/epgserver-job $(1)/usr/bin/epgserver-job
