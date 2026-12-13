@@ -20,7 +20,7 @@ define Package/epgserver
   SUBMENU:=IPTV
   TITLE:=EPG server for China IPTV
   DEPENDS:=+python3-light +python3-codecs +python3-urllib +python3-openssl \
-	+python3-multiprocessing +python3-uuid +ca-bundle +openssl-util
+	+python3-multiprocessing +python3-logging +python3-uuid +ca-bundle +openssl-util
   PKGARCH:=all
 endef
 

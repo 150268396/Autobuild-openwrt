@@ -1,6 +1,9 @@
 #!/bin/sh
 # 在后台启动一个 epgserver 动作，让 LuCI 页面能立即返回
 # （抓取 EPG 数据可能需要好几分钟）。
+#
+# 先同步写一条日志再放到后台，这样即使 rpcd 的 exec 请求超时，
+# 页面上也能立刻看到“任务已开始”的记录。
 
 action="$1"
 
@@ -12,6 +15,15 @@ case "$action" in
 		;;
 esac
 
-nohup /usr/bin/epgserver-job "$action" >/dev/null 2>&1 &
+mkdir -p /var/log 2>/dev/null
+LOG=/var/log/epgserver.log
+if ! touch "$LOG" 2>/dev/null; then
+	LOG=/tmp/epgserver.log
+	touch "$LOG" 2>/dev/null
+fi
+
+echo "===== $(date '+%F %T') 后台任务已提交: $action =====" >> "$LOG" 2>/dev/null
+
+nohup /usr/bin/epgserver-job "$action" </dev/null >>"$LOG" 2>&1 &
 
 exit 0

@@ -14,6 +14,10 @@ const callUciCommit = rpc.declare({
 });
 
 const PLATFORMS = [ 'huawei', 'zte', 'yd' ];
+
+function platformLabel(p) {
+	return ({ huawei: '华为', zte: '中兴', yd: '移动' })[p] || p;
+}
 const WEEKDAYS = [
 	[ '0', 'Sunday' ],
 	[ '1', 'Monday' ],
@@ -74,7 +78,11 @@ function reportError(err) {
 }
 
 function refreshLog() {
-	return fs.read('/var/log/epgserver.log').then(function(data) {
+	return fs.read('/var/log/epgserver.log').catch(function() {
+		return fs.read('/tmp/epgserver.log').catch(function() {
+			return '';
+		});
+	}).then(function(data) {
 		const el = document.getElementById('epgserver_log');
 
 		if (!el)
@@ -82,11 +90,6 @@ function refreshLog() {
 
 		const lines = String(data || '').split('\n');
 		el.textContent = lines.slice(-200).join('\n') || _('(empty)');
-	}).catch(function() {
-		const el = document.getElementById('epgserver_log');
-
-		if (el)
-			el.textContent = _('(empty)');
 	});
 }
 
@@ -120,6 +123,9 @@ function mkInput(value, placeholder) {
 	const el = document.createElement('input');
 	el.type = 'text';
 	el.value = (value == null) ? '' : String(value);
+	el.style.width = '100%';
+	el.style.boxSizing = 'border-box';
+	el.style.minWidth = '0';
 	if (placeholder) el.placeholder = placeholder;
 	return el;
 }
@@ -132,25 +138,48 @@ function mkButton(label, cls, handler) {
 	return el;
 }
 
-function mkTable(headers) {
+function mkTable(headers, widths, minWidth) {
+	const wrap = document.createElement('div');
+	wrap.style.overflowX = 'auto';
+	wrap.style.maxWidth = '100%';
+	wrap.style.width = '100%';
+	wrap.style.minWidth = '0';
+	wrap.style.paddingBottom = '.15em';
+
 	const table = document.createElement('table');
 	table.className = 'cbi-section-table';
+	table.style.width = '100%';
+	table.style.tableLayout = 'fixed';
+	table.style.minWidth = (minWidth || Math.max(320, headers.length * 90)) + 'px';
+
 	const thead = document.createElement('thead');
 	const tr = document.createElement('tr');
 	for (let i = 0; i < headers.length; i++) {
 		const th = document.createElement('th');
 		th.textContent = headers[i];
+		th.style.textAlign = 'left';
+
+		if (widths && widths[i]) {
+			th.style.width = widths[i];
+		}
+		else if (i === headers.length - 1) {
+			th.style.width = '5em';
+			th.style.textAlign = 'center';
+		}
+
 		tr.appendChild(th);
 	}
 	thead.appendChild(tr);
 	table.appendChild(thead);
 	const tbody = document.createElement('tbody');
 	table.appendChild(tbody);
-	return { table: table, tbody: tbody };
+	wrap.appendChild(table);
+	return { table: wrap, tbody: tbody };
 }
 
 function renderAliases(data) {
-	const t = mkTable([ _('频道原名'), _('显示名'), _('tvg_id'), '' ]);
+	const t = mkTable([ _('频道原名'), _('显示名'), _('tvg_id'), '' ],
+		[ '32%', '30%', '30%' ], 380);
 
 	function addRow(name, info) {
 		info = info || {};
@@ -188,15 +217,39 @@ function renderAliases(data) {
 	]);
 }
 
+function mkSelect(values, current) {
+	const el = document.createElement('select');
+	el.style.width = '100%';
+	el.style.boxSizing = 'border-box';
+
+	values.forEach(function(v) {
+		const o = document.createElement('option');
+		o.value = v;
+		o.textContent = v;
+		el.appendChild(o);
+	});
+
+	if (current && values.indexOf(current) < 0) {
+		const o = document.createElement('option');
+		o.value = current;
+		o.textContent = current;
+		el.appendChild(o);
+	}
+
+	el.value = current || values[0];
+	return el;
+}
+
 function renderSources(data) {
-	const t = mkTable([ 'URL', _('备注'), _('规则'), _('后缀'), _('启用'), '' ]);
+	const t = mkTable([ 'URL', _('备注'), _('规则'), _('后缀'), _('启用'), '' ],
+		[ null, '7em', '6em', '6em', '3.5em' ], 620);
 
 	function addRow(src) {
 		src = src || {};
 		const tr = document.createElement('tr');
 		const td1 = document.createElement('td'); td1.appendChild(mkInput(src.url || '', 'http://...'));
 		const td2 = document.createElement('td'); td2.appendChild(mkInput(src.remark || '', 'remark'));
-		const td3 = document.createElement('td'); td3.appendChild(mkInput(src.rule || 'auto', 'rule'));
+		const td3 = document.createElement('td'); td3.appendChild(mkSelect([ 'auto', '51zmt', '112114' ], src.rule || 'auto'));
 		const td4 = document.createElement('td'); td4.appendChild(mkInput(src.suffix || '', 'suffix'));
 		const td5 = document.createElement('td');
 		const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = !!src.enabled;
@@ -215,7 +268,7 @@ function renderSources(data) {
 	actions.appendChild(mkButton(_('保存'), 'cbi-button-apply', function() {
 		const out = [];
 		t.tbody.querySelectorAll('tr').forEach(function(tr) {
-			const ins = tr.querySelectorAll('input');
+			const ins = tr.querySelectorAll('input, select');
 			const url = ins[0].value.trim();
 			if (!url) return;
 			out.push({
@@ -237,31 +290,79 @@ function renderSources(data) {
 	]);
 }
 
-function renderPlatform(data) {
+function renderPlatform(data, ydCfg) {
 	const cur = (data && data.platform) || 'huawei';
-	const sel = document.createElement('select');
-	EPG_PLATFORMS.forEach(function(p) {
-		const o = document.createElement('option');
-		o.value = p; o.textContent = p;
-		sel.appendChild(o);
+	const ydEnabled = !!(ydCfg && ydCfg.enabled);
+	const boxes = {};
+
+	const row = document.createElement('div');
+	row.style.display = 'flex';
+	row.style.flexWrap = 'wrap';
+	row.style.gap = '.8em';
+	row.style.marginBottom = '.6em';
+
+	[ [ 'huawei', '华为' ], [ 'zte', '中兴' ], [ 'yd', '移动' ] ].forEach(function(item) {
+		const label = document.createElement('label');
+		label.style.whiteSpace = 'nowrap';
+
+		const cb = document.createElement('input');
+		cb.type = 'checkbox';
+		cb.value = item[0];
+
+		boxes[item[0]] = cb;
+		label.appendChild(cb);
+		label.appendChild(document.createTextNode(' ' + item[1]));
+		row.appendChild(label);
 	});
-	sel.value = cur;
+
+	boxes.huawei.checked = (cur === 'huawei');
+	boxes.zte.checked = (cur === 'zte');
+	boxes.yd.checked = (cur === 'yd') || ydEnabled;
 
 	const btn = mkButton(_('保存'), 'cbi-button-apply', function() {
-		saveSection('platform', { platform: sel.value }).then(function() {
+		const h = boxes.huawei.checked;
+		const z = boxes.zte.checked;
+		const y = boxes.yd.checked;
+
+		if (!h && !z && !y) {
+			ui.addNotification(null, E('p', {}, _('至少选择一个平台')), 'error');
+			return;
+		}
+
+		if (h && z) {
+			ui.addNotification(null, E('p', {}, _('华为和中兴只能选一个（要同时用请选“全部”）')), 'error');
+			return;
+		}
+
+		const target = h ? 'huawei' : (z ? 'zte' : 'yd');
+		const ydOn = y && (h || z);
+
+		saveSection('platform', { platform: target }).then(function() {
+			if (!ydCfg)
+				return;
+
+			const next = {};
+			Object.keys(ydCfg).forEach(function(k) { next[k] = ydCfg[k]; });
+			next.enabled = !!ydOn;
+
+			return saveSection('settings-yd', next);
+		}).then(function() {
 			ui.addNotification(null, E('p', {}, _('默认平台已保存')), 'info');
 		}).catch(reportError);
 	});
 
 	return E('div', {}, [
-		E('p', { 'class': 'cbi-value-description' }, _('生成主 XML 时默认使用的平台。')),
-		E('div', {}, [ sel, ' ', btn ])
+		E('p', { 'class': 'cbi-value-description' },
+			_('选一个主平台（华为或中兴），再勾“移动”就同时包含移动频道，例如 华为+移动、中兴+移动；只想用移动时只勾移动。')),
+		row,
+		btn
 	]);
 }
 
 function renderJsonEditor(section, data) {
 	const ta = document.createElement('textarea');
 	ta.style.width = '100%';
+	ta.style.boxSizing = 'border-box';
 	ta.style.height = '20em';
 	ta.style.fontFamily = 'monospace';
 	ta.style.fontSize = '12px';
@@ -284,9 +385,10 @@ function renderJsonEditor(section, data) {
 
 function renderSettings() {
 	const sel = document.createElement('select');
+	sel.style.maxWidth = '100%';
 	EPG_PLATFORMS.forEach(function(p) {
 		const o = document.createElement('option');
-		o.value = p; o.textContent = p;
+		o.value = p; o.textContent = platformLabel(p);
 		sel.appendChild(o);
 	});
 	const holder = document.createElement('div');
@@ -312,13 +414,33 @@ function renderSettings() {
 
 return view.extend({
 	handleTask(ev, action) {
-		return fs.exec('/usr/bin/epgserver-async', [ action ]).then(function() {
-			ui.addNotification(null, E('p', {}, _('Task started, check the log below.')), 'info');
+		if (action === 'status') {
+			ui.addNotification(null, E('p', {}, _('正在读取状态…')), 'info');
 
+			return fs.exec('/usr/bin/epgserver', [ 'status' ]).then(function(r) {
+				const out = String((r.stdout || '') + (r.stderr || '')).trim() || _('(无输出)');
+
+				ui.addNotification(null, E('pre', { 'style': 'white-space:pre-wrap' }, out.slice(0, 2000)),
+					(r.code === 0) ? 'info' : 'error');
+				return refreshLog();
+			}).catch(function(err) {
+				ui.addNotification(null, E('p', {},
+					_('状态读取失败：') + ((err && (err.message || err)) || 'unknown error')), 'error');
+			});
+		}
+
+		ui.addNotification(null, E('p', {}, _('已提交任务：') + action + _('，正在后台执行…')), 'info');
+
+		return fs.exec('/usr/bin/epgserver-async', [ action ]).then(function() {
 			return new Promise(function(resolve) {
 				window.setTimeout(resolve, 1500);
 			});
-		}).then(refreshLog).catch(reportError);
+		}).then(refreshLog).catch(function(err) {
+			const message = (err && (err.message || err.toString())) || 'unknown error';
+
+			ui.addNotification(null, E('p', {},
+				_('任务启动失败：') + action + ' — ' + message), 'error');
+		});
 	},
 
 	handleApplyRoutes() {
@@ -363,7 +485,9 @@ return view.extend({
 		o.default = 'huawei';
 
 		for (let i = 0; i < PLATFORMS.length; i++)
-			o.value(PLATFORMS[i], PLATFORMS[i]);
+			o.value(PLATFORMS[i], platformLabel(PLATFORMS[i]));
+
+		o.value('all', _('全部（主平台+移动）'));
 
 		o = s.taboption('general', form.Value, 'days', _('Days to fetch'),
 			_('Number of days of EPG data to fetch (0 means platform default).'));
@@ -435,9 +559,26 @@ return view.extend({
 				[ 'platform', _('默认平台') ],
 				[ 'settings', _('平台参数') ]
 			];
-			const tabbar = E('div', { 'style': 'display:flex;gap:.5em;flex-wrap:wrap;margin-bottom:.75em' });
+			const tabbar = E('ul', { 'class': 'cbi-tabmenu', 'style': 'margin-bottom:.6em' });
+			const items = {};
+
+			function activate(key) {
+				Object.keys(items).forEach(function(k) {
+					const li = items[k];
+
+					if (k === key) {
+						li.classList.add('cbi-tab');
+						li.classList.remove('cbi-tab-disabled');
+					}
+					else {
+						li.classList.remove('cbi-tab');
+						li.classList.add('cbi-tab-disabled');
+					}
+				});
+			}
 
 			function selectTab(key) {
+				activate(key);
 				content.innerHTML = '';
 				if (key === 'aliases') {
 					loadSection('aliases').then(function(d) { content.innerHTML = ''; content.appendChild(renderAliases(d)); }).catch(reportError);
@@ -446,7 +587,10 @@ return view.extend({
 					loadSection('sources').then(function(d) { content.innerHTML = ''; content.appendChild(renderSources(d)); }).catch(reportError);
 				}
 				else if (key === 'platform') {
-					loadSection('platform').then(function(d) { content.innerHTML = ''; content.appendChild(renderPlatform(d)); }).catch(reportError);
+					Promise.all([ loadSection('platform'), loadSection('settings-yd') ]).then(function(res) {
+						content.innerHTML = '';
+						content.appendChild(renderPlatform(res[0], res[1]));
+					}).catch(reportError);
 				}
 				else if (key === 'settings') {
 					content.appendChild(renderSettings());
@@ -457,7 +601,17 @@ return view.extend({
 			}
 
 			tabs.forEach(function(t) {
-				tabbar.appendChild(mkButton(t[1], '', function() { selectTab(t[0]); }));
+				const li = E('li', { 'class': 'cbi-tab-disabled' },
+					E('a', {
+						'href': '#',
+						'click': function(ev) {
+							ev.preventDefault();
+							selectTab(t[0]);
+						}
+					}, [ t[1] ]));
+
+				items[t[0]] = li;
+				tabbar.appendChild(li);
 			});
 
 			wrap.appendChild(tabbar);
@@ -486,8 +640,8 @@ return view.extend({
 
 			return E('div', { 'class': 'cbi-section' }, [
 				E('h3', {}, _('Tasks')),
-				E('p', {}, [ _('Schedule: '), E('strong', {}, scheduleText()) ]),
-				E('p', {}, [ _('Routes: '), E('strong', {}, routeText()) ]),
+				E('p', {}, [ _('定时任务：'), E('strong', {}, scheduleText()) ]),
+				E('p', {}, [ _('路由注入：'), E('strong', {}, routeText()) ]),
 				E('div', { 'style': 'display:flex;gap:.5em;flex-wrap:wrap;margin-bottom:.75em' }, [
 					button('channels', _('Fetch channels'), 'cbi-button-apply'),
 					button('epg', _('Fetch EPG'), 'cbi-button-apply'),

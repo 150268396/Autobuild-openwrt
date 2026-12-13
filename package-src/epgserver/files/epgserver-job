@@ -4,20 +4,29 @@
 #   epgserver-job cron            运行 UCI 中配置的动作
 #   epgserver-job <action>        运行单个动作（channels/epg/generate/...）
 #
-# 所有输出追加写入 /var/log/epgserver.log。
+# 所有输出追加写入 /var/log/epgserver.log（不可写时退到 /tmp/epgserver.log）。
 
 . /lib/functions.sh
 
-LOG=/var/log/epgserver.log
 LOG_MAX=1048576
 
+setup_log() {
+	mkdir -p /var/log 2>/dev/null
+	LOG=/var/log/epgserver.log
+
+	if ! touch "$LOG" 2>/dev/null; then
+		LOG=/tmp/epgserver.log
+		touch "$LOG" 2>/dev/null
+	fi
+}
+
 log_line() {
-	echo "$*" >> "$LOG"
+	echo "$*" >> "$LOG" 2>/dev/null
 }
 
 rotate_log() {
 	[ -f "$LOG" ] || return 0
-	[ "$(wc -c < "$LOG")" -gt "$LOG_MAX" ] || return 0
+	[ "$(wc -c < "$LOG" 2>/dev/null || echo 0)" -gt "$LOG_MAX" ] || return 0
 	mv -f "$LOG" "$LOG.1"
 }
 
@@ -30,8 +39,6 @@ run_action() {
 		channels|epg|generate|external|status|cleanup|find-key) ;;
 		*) return 0 ;;
 	esac
-
-	log_line "===== $(date '+%F %T') epgserver $action ====="
 
 	case "$action" in
 		channels|epg)
@@ -51,13 +58,15 @@ load_config() {
 	config_get actions main actions "epg,generate"
 }
 
+setup_log
+
 if [ "$1" = "cron" ]; then
 	load_config
 	[ "$enabled" -eq 1 ] || exit 0
 
-	/usr/sbin/epgserver-route apply >/dev/null 2>&1
-
 	rotate_log
+	log_line "===== $(date '+%F %T') 定时任务开始 ====="
+	/usr/sbin/epgserver-route apply >> "$LOG" 2>&1
 
 	old_ifs="$IFS"
 	IFS=','
@@ -67,8 +76,12 @@ if [ "$1" = "cron" ]; then
 	for action in "$@"; do
 		run_action "$action" "$platform" "$days"
 	done
+
+	log_line "===== $(date '+%F %T') 定时任务结束 ====="
 else
 	load_config
-	/usr/sbin/epgserver-route apply >/dev/null 2>&1
+	log_line "===== $(date '+%F %T') 执行 $1 ====="
+	/usr/sbin/epgserver-route apply >> "$LOG" 2>&1
 	run_action "$1" "$platform" "$days"
+	log_line "===== $(date '+%F %T') $1 结束 ====="
 fi
