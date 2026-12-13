@@ -11,7 +11,7 @@
 # ============================================================
 
 name: 编译 mowrt 25.12 固件
-run-name: 'mowrt-${{ inputs.version }} · ${{ inputs.device }}'
+run-name: 'mowrt-${{ inputs.version }} · ${{ inputs.device }} · ${{ inputs.source }}'
 
 on:
   workflow_dispatch:
@@ -25,6 +25,16 @@ on:
           - x86_64
           - CR660X
           - Newifi_D2
+      source:
+        description: '源码（auto=按设备自动 / openwrt 官方 / immortalwrt 上游 / yangchlin 你的分支）'
+        required: true
+        type: choice
+        default: 'auto'
+        options:
+          - auto
+          - openwrt
+          - immortalwrt
+          - yangchlin
       iptv:
         description: '编译 IPTV 相关（rtp2httpd + luci-app-rtp2httpd + igmpproxy + 99-iptv 默认配置，仅路由器/旁路由；x86_64 走外部 rtp2httpd feed，immortalwrt 源码自带）'
         required: false
@@ -96,6 +106,7 @@ on:
 
 env:
   DEVICE: ${{ github.event.inputs.device }}
+  SRC: ${{ github.event.inputs.source }}
   ENABLE_IPTV: ${{ github.event.inputs.iptv }}
   ENABLE_EPGSERVER: ${{ github.event.inputs.epgserver }}
   FRP_ROLE: ${{ github.event.inputs.frp }}
@@ -132,11 +143,21 @@ jobs:
         run: |
           DEV="${{ env.DEVICE }}"
           echo "REAL_TARGET=${DEV}${{ matrix.suffix }}" >> $GITHUB_ENV
-          # MTK 设备（CR660X / Newifi_D2）用 yangchlin 的源（含 MTK 闭源 WiFi 驱动）；x86_64 用官方源
-          case "$DEV" in
-            CR660X*|Newifi_D2*) echo "REPO_URL=https://github.com/yangchlin/immortalwrt" >> $GITHUB_ENV; echo "REPO_BRANCH=openwrt-25.12" >> $GITHUB_ENV ;;
-            *) echo "REPO_URL=https://github.com/openwrt/openwrt" >> $GITHUB_ENV; echo "REPO_BRANCH=v25.12.6" >> $GITHUB_ENV ;;
+          # source=auto：x86_64 用官方源；MTK 设备用 yangchlin 源（含 MTK 闭源 WiFi 驱动）
+          case "$SRC" in
+            auto)
+              case "$DEV" in
+                CR660X*|Newifi_D2*) REPO_URL=https://github.com/yangchlin/immortalwrt; REPO_BRANCH=openwrt-25.12 ;;
+                *) REPO_URL=https://github.com/openwrt/openwrt; REPO_BRANCH=v25.12.6 ;;
+              esac
+              ;;
+            openwrt)     REPO_URL=https://github.com/openwrt/openwrt; REPO_BRANCH=v25.12.6 ;;
+            immortalwrt) REPO_URL=https://github.com/immortalwrt/immortalwrt; REPO_BRANCH=openwrt-25.12 ;;
+            yangchlin)   REPO_URL=https://github.com/yangchlin/immortalwrt; REPO_BRANCH=openwrt-25.12 ;;
+            *) echo "未知源码: $SRC"; exit 1 ;;
           esac
+          echo "REPO_URL=$REPO_URL" >> $GITHUB_ENV
+          echo "REPO_BRANCH=$REPO_BRANCH" >> $GITHUB_ENV
           echo "解析结果：$REAL_TARGET（${{ matrix.mode }}）"
 
       # ---------- 1. 检出仓库 ----------
@@ -168,29 +189,36 @@ jobs:
         run: |
           git clone --depth 1 -b $REPO_BRANCH $REPO_URL openwrt
           cd openwrt
-          # rtp2httpd（IPTV 组播转单播）：x86_64 官方源没有，追加第三方 feed 并锁定 v3.17.2；
+          # rtp2httpd（IPTV 组播转单播）：x86_64 + 官方源才需要外部 stackia feed（锁 v3.17.2）；
           # immortalwrt（CR660X / Newifi_D2）自带该包，不再追加外部源。
           case "$REAL_TARGET" in
             x86_64*)
-              echo 'src-git rtp2httpd https://github.com/stackia/rtp2httpd.git;v3.17.2' >> feeds.conf.default
+              case "$SRC" in
+                auto|openwrt) echo 'src-git rtp2httpd https://github.com/stackia/rtp2httpd.git;v3.17.2' >> feeds.conf.default ;;
+              esac
               ;;
           esac
           ./scripts/feeds update -a
           case "$REAL_TARGET" in
             x86_64*)
-              cp feeds/rtp2httpd/openwrt-support/rtp2httpd/Makefile.versioned feeds/rtp2httpd/openwrt-support/rtp2httpd/Makefile
+              case "$SRC" in
+                auto|openwrt) cp feeds/rtp2httpd/openwrt-support/rtp2httpd/Makefile.versioned feeds/rtp2httpd/openwrt-support/rtp2httpd/Makefile ;;
+              esac
               ;;
           esac
           ./scripts/feeds install -a
           git clone --depth 1 https://github.com/mrjoechen/luci-theme-carbon.git feeds/luci/themes/luci-theme-carbon
           git clone --depth 1 https://github.com/lawzhougc/luci-theme-vantage.git /tmp/luci-theme-vantage-src
+          rm -rf feeds/luci/themes/luci-theme-vantage feeds/luci/applications/luci-app-vantage
           cp -r /tmp/luci-theme-vantage-src/luci-theme-vantage feeds/luci/themes/luci-theme-vantage
           cp -r /tmp/luci-theme-vantage-src/luci-app-vantage feeds/luci/applications/luci-app-vantage
           git clone --depth 1 https://github.com/sbwml/openwrt_pkgs.git /tmp/openwrt_pkgs
+          rm -rf feeds/luci/applications/luci-app-autoreboot
           cp -r /tmp/openwrt_pkgs/luci-app-autoreboot feeds/luci/applications/luci-app-autoreboot
-          # x86_64：luci-app-diskman（第三方 lisaac，官方 luci feed 没有）+ 用其 Parted.Makefile 覆盖 parted
+          # x86_64：luci-app-diskman（第三方 lisaac）+ 用其 Parted.Makefile 覆盖 parted
           if [[ "$REAL_TARGET" == x86_64* ]]; then
             git clone --depth 1 https://github.com/lisaac/luci-app-diskman.git /tmp/luci-app-diskman-src
+            rm -rf feeds/luci/applications/luci-app-diskman
             cp -r /tmp/luci-app-diskman-src/applications/luci-app-diskman feeds/luci/applications/luci-app-diskman
             mkdir -p package/parted
             cp /tmp/luci-app-diskman-src/Parted.Makefile package/parted/Makefile
@@ -199,6 +227,7 @@ jobs:
               git clone --depth 1 https://github.com/yangchlin/Openwrt-vlmcsd.git /tmp/vlmcsd-src
               mkdir -p package/vlmcsd
               cp /tmp/vlmcsd-src/Makefile package/vlmcsd/Makefile
+              rm -rf feeds/luci/applications/luci-app-vlmcsd
               cp -r /tmp/vlmcsd-src/luci-app-vlmcsd feeds/luci/applications/luci-app-vlmcsd
             fi
           fi
