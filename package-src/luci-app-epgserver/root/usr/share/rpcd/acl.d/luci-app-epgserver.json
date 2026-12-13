@@ -11,6 +11,7 @@
 		"write": {
 			"uci": [ "epgserver" ],
 			"file": {
+				"/usr/bin/epgserver": [ "exec" ],
 				"/usr/bin/epgserver-async": [ "exec" ],
 				"/usr/bin/epgserver-job": [ "exec" ],
 				"/usr/sbin/epgserver-route": [ "exec" ],

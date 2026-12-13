@@ -1,5 +1,5 @@
 #!/bin/sh /etc/rc.common
-# Keeps /etc/crontabs/root in sync with the epgserver UCI schedule.
+# 让 /etc/crontabs/root 与 epgserver 的 UCI 计划保持同步。
 
 START=99
 STOP=10

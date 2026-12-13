@@ -2,7 +2,7 @@
 """频道名归一化 + 分组推断（纯粹字典映射版）"""
 import re
 from typing import Any
-from .channel_aliases import CHANNEL_ALIASES
+from .config import get_channel_aliases
 
 # 无效频道关键词（大小写不敏感）
 _INVALID_KEYWORDS = ("画中画", "单音轨", "pip")
@@ -34,8 +34,9 @@ def normalize_channel_name(name: str):
     cleaned = clean_channel_name(raw)
 
     # 命中独立配置文件中的映射表：返回统一的 ID
-    if cleaned in CHANNEL_ALIASES:
-        info = CHANNEL_ALIASES[cleaned]
+    aliases = get_channel_aliases()
+    if cleaned in aliases:
+        info = aliases[cleaned]
         return info["name"], info["tvg_id"]
 
     display = _strip_channel_suffix(raw) or cleaned

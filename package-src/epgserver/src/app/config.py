@@ -16,6 +16,8 @@ import uuid
 from pathlib import Path
 from typing import Any, Optional
 
+from .channel_aliases import CHANNEL_ALIASES as _DEFAULT_CHANNEL_ALIASES
+
 try:
     import fcntl
 except ImportError:  # Windows 测试环境
@@ -68,6 +70,7 @@ YD_CHANNELS_FILE = CHANNELS_DIR / "yd_channels.json"
 
 FCC_PRESETS_FILE = DATA_ROOT / "fcc_presets.json"
 GROUP_RULES_FILE = DATA_ROOT / "group_rules.json"
+CHANNEL_ALIASES_FILE = DATA_ROOT / "channel_aliases.json"
 
 # EPG 后缀（三个平台各自独立，主 XML 按 active platform 选后缀）
 TELECOM_EPG_SUFFIX = "_hw"
@@ -639,6 +642,66 @@ def get_group_rules() -> dict:
 
 def save_group_rules(data: Any) -> bool:
     return _save_json(GROUP_RULES_FILE, data) if isinstance(data, dict) else False
+
+
+# ════════════════════════════════════════════════════════════════
+# 频道同频别名（Web 可增删，存 channel_aliases.json）
+# ════════════════════════════════════════════════════════════════
+
+_channel_aliases_cache = None
+
+def get_channel_aliases() -> dict:
+    global _channel_aliases_cache
+    if _channel_aliases_cache is None:
+        data = _load_json(CHANNEL_ALIASES_FILE, copy.deepcopy(_DEFAULT_CHANNEL_ALIASES))
+        if not isinstance(data, dict):
+            data = copy.deepcopy(_DEFAULT_CHANNEL_ALIASES)
+        _channel_aliases_cache = data
+    return copy.deepcopy(_channel_aliases_cache)
+
+def save_channel_aliases(data: Any) -> bool:
+    global _channel_aliases_cache
+    if not isinstance(data, dict):
+        return False
+    ok = _save_json(CHANNEL_ALIASES_FILE, data)
+    if ok:
+        _channel_aliases_cache = copy.deepcopy(data)
+    return ok
+
+
+# ════════════════════════════════════════════════════════════════
+# 通用配置段读写（供 CLI `epgserver config get/set` 使用）
+# ════════════════════════════════════════════════════════════════
+
+def get_config_section(section: str):
+    if section == "aliases":
+        return get_channel_aliases()
+    if section == "sources":
+        return get_epg_sources()
+    if section == "groups":
+        return get_group_rules()
+    if section == "fcc":
+        return get_fcc_presets()
+    if section == "platform":
+        return {"platform": get_active_platform()}
+    if section.startswith("settings-"):
+        return get_platform_config(section[len("settings-"):])
+    raise ValueError(f"unknown section: {section}")
+
+def save_config_section(section: str, data: Any) -> bool:
+    if section == "aliases":
+        return save_channel_aliases(data)
+    if section == "sources":
+        return save_epg_sources(data)
+    if section == "groups":
+        return save_group_rules(data)
+    if section == "fcc":
+        return save_fcc_presets(data)
+    if section == "platform":
+        return set_active_platform((data or {}).get("platform"))
+    if section.startswith("settings-"):
+        return save_platform_config(section[len("settings-"):], data)
+    return False
 
 
 # ════════════════════════════════════════════════════════════════

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Apply/remove the IPTV routes when the configured interface goes up/down.
+# 当所配置的接口 up/down 时，应用 / 移除 IPTV 路由。
 
 [ -n "$INTERFACE" ] || exit 0
 

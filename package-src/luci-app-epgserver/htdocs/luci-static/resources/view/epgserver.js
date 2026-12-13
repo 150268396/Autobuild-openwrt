@@ -90,6 +90,226 @@ function refreshLog() {
 	});
 }
 
+/* ───────── 高级配置：JSON 段读写（走 CLI 子命令 config get/set） ───────── */
+const EPG_PLATFORMS = [ 'huawei', 'zte', 'yd' ];
+
+function callEpg(args) {
+	return fs.exec('/usr/bin/epgserver', args).then(function(r) {
+		if (r.code !== 0)
+			throw new Error(String(r.stderr || '').trim() || ('exit code ' + r.code));
+		return r;
+	});
+}
+
+function b64encode(s) {
+	return btoa(unescape(encodeURIComponent(s)));
+}
+
+function loadSection(section) {
+	return callEpg([ 'config', 'get', section ]).then(function(r) {
+		try { return JSON.parse(r.stdout || '{}'); }
+		catch (e) { return {}; }
+	});
+}
+
+function saveSection(section, data) {
+	return callEpg([ 'config', 'set', section, b64encode(JSON.stringify(data)) ]);
+}
+
+function mkInput(value, placeholder) {
+	const el = document.createElement('input');
+	el.type = 'text';
+	el.value = (value == null) ? '' : String(value);
+	if (placeholder) el.placeholder = placeholder;
+	return el;
+}
+
+function mkButton(label, cls, handler) {
+	const el = document.createElement('button');
+	el.className = 'cbi-button ' + (cls || '');
+	el.textContent = label;
+	el.addEventListener('click', handler);
+	return el;
+}
+
+function mkTable(headers) {
+	const table = document.createElement('table');
+	table.className = 'cbi-section-table';
+	const thead = document.createElement('thead');
+	const tr = document.createElement('tr');
+	for (let i = 0; i < headers.length; i++) {
+		const th = document.createElement('th');
+		th.textContent = headers[i];
+		tr.appendChild(th);
+	}
+	thead.appendChild(tr);
+	table.appendChild(thead);
+	const tbody = document.createElement('tbody');
+	table.appendChild(tbody);
+	return { table: table, tbody: tbody };
+}
+
+function renderAliases(data) {
+	const t = mkTable([ _('频道原名'), _('显示名'), _('tvg_id'), '' ]);
+
+	function addRow(name, info) {
+		info = info || {};
+		const tr = document.createElement('tr');
+		const td1 = document.createElement('td'); td1.appendChild(mkInput(name, 'CCTV1'));
+		const td2 = document.createElement('td'); td2.appendChild(mkInput(info.name || '', _('显示名')));
+		const td3 = document.createElement('td'); td3.appendChild(mkInput(info.tvg_id || '', 'tvg_id'));
+		const td4 = document.createElement('td'); td4.appendChild(mkButton(_('删除'), 'cbi-button-remove', function() { tr.remove(); }));
+		tr.appendChild(td1); tr.appendChild(td2); tr.appendChild(td3); tr.appendChild(td4);
+		t.tbody.appendChild(tr);
+	}
+
+	Object.keys(data || {}).forEach(function(k) { addRow(k, data[k]); });
+
+	const actions = document.createElement('div');
+	actions.style.marginTop = '.6em';
+	actions.appendChild(mkButton(_('添加一行'), 'cbi-button-add', function() { addRow('', {}); }));
+	actions.appendChild(document.createTextNode(' '));
+	actions.appendChild(mkButton(_('保存'), 'cbi-button-apply', function() {
+		const out = {};
+		t.tbody.querySelectorAll('tr').forEach(function(tr) {
+			const ins = tr.querySelectorAll('input');
+			const k = ins[0].value.trim();
+			if (!k) return;
+			out[k] = { name: ins[1].value.trim() || k, tvg_id: ins[2].value.trim() || k };
+		});
+		saveSection('aliases', out).then(function() {
+			ui.addNotification(null, E('p', {}, _('频道别名已保存')), 'info');
+		}).catch(reportError);
+	}));
+
+	return E('div', {}, [
+		E('p', { 'class': 'cbi-value-description' }, _('登记过的频道会按右侧 tvg_id 归类；保存后下次抓取生效。')),
+		t.table, actions
+	]);
+}
+
+function renderSources(data) {
+	const t = mkTable([ 'URL', _('备注'), _('规则'), _('后缀'), _('启用'), '' ]);
+
+	function addRow(src) {
+		src = src || {};
+		const tr = document.createElement('tr');
+		const td1 = document.createElement('td'); td1.appendChild(mkInput(src.url || '', 'http://...'));
+		const td2 = document.createElement('td'); td2.appendChild(mkInput(src.remark || '', 'remark'));
+		const td3 = document.createElement('td'); td3.appendChild(mkInput(src.rule || 'auto', 'rule'));
+		const td4 = document.createElement('td'); td4.appendChild(mkInput(src.suffix || '', 'suffix'));
+		const td5 = document.createElement('td');
+		const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = !!src.enabled;
+		td5.appendChild(cb);
+		const td6 = document.createElement('td'); td6.appendChild(mkButton(_('删除'), 'cbi-button-remove', function() { tr.remove(); }));
+		tr.appendChild(td1); tr.appendChild(td2); tr.appendChild(td3); tr.appendChild(td4); tr.appendChild(td5); tr.appendChild(td6);
+		t.tbody.appendChild(tr);
+	}
+
+	(data || []).forEach(function(s) { addRow(s); });
+
+	const actions = document.createElement('div');
+	actions.style.marginTop = '.6em';
+	actions.appendChild(mkButton(_('添加一行'), 'cbi-button-add', function() { addRow({}); }));
+	actions.appendChild(document.createTextNode(' '));
+	actions.appendChild(mkButton(_('保存'), 'cbi-button-apply', function() {
+		const out = [];
+		t.tbody.querySelectorAll('tr').forEach(function(tr) {
+			const ins = tr.querySelectorAll('input');
+			const url = ins[0].value.trim();
+			if (!url) return;
+			out.push({
+				url: url,
+				remark: ins[1].value.trim(),
+				rule: ins[2].value.trim() || 'auto',
+				suffix: ins[3].value.trim(),
+				enabled: ins[4].checked
+			});
+		});
+		saveSection('sources', out).then(function() {
+			ui.addNotification(null, E('p', {}, _('外部 EPG 源已保存')), 'info');
+		}).catch(reportError);
+	}));
+
+	return E('div', {}, [
+		E('p', { 'class': 'cbi-value-description' }, _('抓取时按“启用”决定是否使用该外部 EPG 源。')),
+		t.table, actions
+	]);
+}
+
+function renderPlatform(data) {
+	const cur = (data && data.platform) || 'huawei';
+	const sel = document.createElement('select');
+	EPG_PLATFORMS.forEach(function(p) {
+		const o = document.createElement('option');
+		o.value = p; o.textContent = p;
+		sel.appendChild(o);
+	});
+	sel.value = cur;
+
+	const btn = mkButton(_('保存'), 'cbi-button-apply', function() {
+		saveSection('platform', { platform: sel.value }).then(function() {
+			ui.addNotification(null, E('p', {}, _('默认平台已保存')), 'info');
+		}).catch(reportError);
+	});
+
+	return E('div', {}, [
+		E('p', { 'class': 'cbi-value-description' }, _('生成主 XML 时默认使用的平台。')),
+		E('div', {}, [ sel, ' ', btn ])
+	]);
+}
+
+function renderJsonEditor(section, data) {
+	const ta = document.createElement('textarea');
+	ta.style.width = '100%';
+	ta.style.height = '20em';
+	ta.style.fontFamily = 'monospace';
+	ta.style.fontSize = '12px';
+	ta.value = JSON.stringify(data || {}, null, 2);
+
+	const btn = mkButton(_('保存'), 'cbi-button-apply', function() {
+		let parsed;
+		try { parsed = JSON.parse(ta.value); }
+		catch (e) {
+			ui.addNotification(null, E('p', {}, _('JSON 格式错误: ') + e.message), 'error');
+			return;
+		}
+		saveSection(section, parsed).then(function() {
+			ui.addNotification(null, E('p', {}, _('已保存') + ' ' + section), 'info');
+		}).catch(reportError);
+	});
+
+	return E('div', {}, [ ta, E('div', { 'style': 'margin-top:.6em' }, [ btn ]) ]);
+}
+
+function renderSettings() {
+	const sel = document.createElement('select');
+	EPG_PLATFORMS.forEach(function(p) {
+		const o = document.createElement('option');
+		o.value = p; o.textContent = p;
+		sel.appendChild(o);
+	});
+	const holder = document.createElement('div');
+
+	function load(platform) {
+		holder.innerHTML = '';
+		holder.appendChild(E('p', {}, _('加载中...')));
+		loadSection('settings-' + platform).then(function(data) {
+			holder.innerHTML = '';
+			holder.appendChild(renderJsonEditor('settings-' + platform, data));
+		}).catch(reportError);
+	}
+
+	sel.addEventListener('change', function() { load(sel.value); });
+	load(sel.value);
+
+	return E('div', {}, [
+		E('p', { 'class': 'cbi-value-description' }, _('各平台的抓包参数（JSON）。')),
+		E('div', { 'style': 'margin-bottom:.6em' }, [ sel ]),
+		holder
+	]);
+}
+
 return view.extend({
 	handleTask(ev, action) {
 		return fs.exec('/usr/bin/epgserver-async', [ action ]).then(function() {
@@ -245,6 +465,54 @@ return view.extend({
 					'style': 'max-height:24em;overflow:auto;background:#f5f5f5;padding:.75em;border-radius:6px'
 				}, _('Loading...'))
 			]);
+		};
+
+		s = m.section(form.NamedSection, '_jsoncfg');
+		s.anonymous = true;
+		s.render = function() {
+			const wrap = E('div', { 'class': 'cbi-section' });
+			wrap.appendChild(E('h3', {}, _('高级配置（直接写入 JSON）')));
+
+			const content = E('div');
+			const tabs = [
+				[ 'aliases', _('频道别名') ],
+				[ 'sources', _('外部 EPG 源') ],
+				[ 'groups', _('分组规则') ],
+				[ 'fcc', _('FCC 预设') ],
+				[ 'platform', _('默认平台') ],
+				[ 'settings', _('平台参数') ]
+			];
+			const tabbar = E('div', { 'style': 'display:flex;gap:.5em;flex-wrap:wrap;margin-bottom:.75em' });
+
+			function selectTab(key) {
+				content.innerHTML = '';
+				if (key === 'aliases') {
+					loadSection('aliases').then(function(d) { content.innerHTML = ''; content.appendChild(renderAliases(d)); }).catch(reportError);
+				}
+				else if (key === 'sources') {
+					loadSection('sources').then(function(d) { content.innerHTML = ''; content.appendChild(renderSources(d)); }).catch(reportError);
+				}
+				else if (key === 'platform') {
+					loadSection('platform').then(function(d) { content.innerHTML = ''; content.appendChild(renderPlatform(d)); }).catch(reportError);
+				}
+				else if (key === 'settings') {
+					content.appendChild(renderSettings());
+				}
+				else {
+					loadSection(key).then(function(d) { content.innerHTML = ''; content.appendChild(renderJsonEditor(key, d)); }).catch(reportError);
+				}
+			}
+
+			tabs.forEach(function(t) {
+				tabbar.appendChild(mkButton(t[1], '', function() { selectTab(t[0]); }));
+			});
+
+			wrap.appendChild(tabbar);
+			wrap.appendChild(content);
+
+			window.setTimeout(function() { selectTab('aliases'); }, 0);
+
+			return wrap;
 		};
 
 		return m.render();

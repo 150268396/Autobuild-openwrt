@@ -1,6 +1,6 @@
 #!/bin/sh
-# Wrapper for epgserver: map UCI options to the environment variables
-# understood by epgserver (IPTV_DATA_DIR / IPTV_WEB_DIR) and run it.
+# epgserver 包装脚本：把 UCI 选项映射为 epgserver 能识别的环境变量
+# （IPTV_DATA_DIR / IPTV_WEB_DIR）后启动它。
 
 . /lib/functions.sh
 

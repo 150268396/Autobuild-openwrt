@@ -1,11 +1,11 @@
 #!/bin/sh
-# epgserver-route: inject routes for IPTV networks through the IPTV interface.
+# epgserver-route：通过 IPTV 接口为 IPTV 网段注入路由。
 #
-#   epgserver-route apply   (re)create the routes configured in UCI
-#   epgserver-route clear   remove the previously created routes
+#   epgserver-route apply   创建（或重建）UCI 中配置的路由
+#   epgserver-route clear   删除之前创建的路由
 #
-# The routes are also applied automatically by the iface hotplug script when
-# the configured IPTV interface goes up, and before every scheduled job.
+# 当所配置的 IPTV 接口 up 时，iface hotplug 脚本会自动应用这些路由；
+# 每次执行计划任务前也会重新应用。
 
 . /lib/functions.sh
 . /lib/functions/network.sh
@@ -51,7 +51,7 @@ add_route() {
 		return 0
 	fi
 
-	log "failed to add route $net (gw=${gw:--} dev=$dev)"
+	log "添加路由失败 $net (gw=${gw:--} dev=$dev)"
 	return 1
 }
 
@@ -100,7 +100,7 @@ apply_routes() {
 
 	network_get_device dev "$iface"
 	if [ -z "$dev" ]; then
-		log "no device found for interface $iface"
+		log "接口 $iface 未找到对应设备"
 		return 1
 	fi
 
@@ -117,7 +117,7 @@ apply_routes() {
 	done
 
 	printf '%s %s %s\n' "${gw:--}" "${dev:--}" "$NETS" > "$STATE_FILE"
-	log "routes applied on $dev (gateway=${gw:--}):$NETS"
+	log "已在 $dev 上应用路由 (网关=${gw:--}):$NETS"
 }
 
 case "$1" in
@@ -128,7 +128,7 @@ case "$1" in
 		clear_state
 		;;
 	*)
-		echo "usage: $0 apply|clear" >&2
+		echo "用法: $0 apply|clear" >&2
 		exit 1
 		;;
 esac

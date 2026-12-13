@@ -4,6 +4,7 @@ import os
 import sys
 import time as _t
 import argparse
+import base64
 import datetime
 import json
 import re
@@ -478,10 +479,44 @@ def _platforms_for(action: str, requested: str) -> list:
     return [config.get_active_platform()]
 
 
+def cmd_config(sub, rest):
+    """通用配置段读写：config get <section> | config set <section> <base64-json>"""
+    rest = list(rest or [])
+    if sub == "get":
+        section = rest[0] if rest else ""
+        try:
+            data = config.get_config_section(section)
+        except Exception as e:
+            print(f"config get {section} 失败: {e}", file=sys.stderr)
+            return False
+        print(json.dumps(data, ensure_ascii=False, indent=2))
+        return True
+    if sub == "set":
+        if len(rest) < 2:
+            print("用法: config set <section> <base64-json>", file=sys.stderr)
+            return False
+        section = rest[0]
+        try:
+            data = json.loads(base64.b64decode(rest[1]).decode("utf-8"))
+        except Exception as e:
+            print(f"config set {section} 解码失败: {e}", file=sys.stderr)
+            return False
+        ok = config.save_config_section(section, data)
+        if ok:
+            print(f"已保存 {section}")
+        else:
+            print(f"保存 {section} 失败", file=sys.stderr)
+        return ok
+    print("用法: config get <section> | config set <section> <base64-json>", file=sys.stderr)
+    return False
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=["channels", "epg", "generate", "external",
-                                           "status", "all", "find-key", "cleanup"])
+                                           "status", "all", "find-key", "cleanup", "config"])
+    parser.add_argument("sub", nargs="?", default=None)
+    parser.add_argument("rest", nargs="*", default=[])
     parser.add_argument("--platform", default=None, choices=PLATFORMS + ["all"])
     parser.add_argument("--days", type=int, default=0)
     args = parser.parse_args()
@@ -507,6 +542,8 @@ def main():
         ok = cmd_find_key()
     elif args.action == "cleanup":
         ok = cmd_cleanup()
+    elif args.action == "config":
+        ok = cmd_config(args.sub, args.rest)
     elif args.action == "all":
         for p in platforms: ok = cmd_channels(p) and ok
         _t.sleep(5)

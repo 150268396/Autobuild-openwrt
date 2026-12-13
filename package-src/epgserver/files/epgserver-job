@@ -1,10 +1,10 @@
 #!/bin/sh
-# epgserver job runner.
+# epgserver 任务运行器。
 #
-#   epgserver-job cron            run the actions configured in UCI
-#   epgserver-job <action>        run one action (channels/epg/generate/...)
+#   epgserver-job cron            运行 UCI 中配置的动作
+#   epgserver-job <action>        运行单个动作（channels/epg/generate/...）
 #
-# All output is appended to /var/log/epgserver.log.
+# 所有输出追加写入 /var/log/epgserver.log。
 
 . /lib/functions.sh
 

@@ -1,13 +1,13 @@
 #!/bin/sh
-# Start an epgserver action in the background so that the LuCI page can
-# return immediately (fetching EPG data may take minutes).
+# 在后台启动一个 epgserver 动作，让 LuCI 页面能立即返回
+# （抓取 EPG 数据可能需要好几分钟）。
 
 action="$1"
 
 case "$action" in
 	channels|epg|generate|external|status|cleanup|find-key|cron) ;;
 	*)
-		echo "epgserver-async: unknown action: $action" >&2
+		echo "epgserver-async: 未知操作: $action" >&2
 		exit 1
 		;;
 esac
