@@ -1,0 +1,85 @@
+#!/bin/sh
+# 根据 UCI 里的定时设置维护 /etc/crontabs/root 中的 epgserver 块。
+#
+#   epgserver-cron apply   重建定时块（关掉定时则只清理）
+#   epgserver-cron clear   只清理
+
+. /lib/functions.sh
+
+CRONTAB=/etc/crontabs/root
+BEGIN_MARK="# epgserver begin"
+END_MARK="# epgserver end"
+
+remove_block() {
+	[ -f "$CRONTAB" ] || return 0
+
+	local tmp="/tmp/.epgserver-cron.$$"
+
+	awk -v b="$BEGIN_MARK" -v e="$END_MARK" '
+		$0 == b { skip = 1; next }
+		$0 == e { skip = 0; next }
+		!skip   { print }
+	' "$CRONTAB" > "$tmp" && cat "$tmp" > "$CRONTAB"
+	rm -f "$tmp"
+}
+
+reload_cron() {
+	/etc/init.d/cron reload 2>/dev/null || /etc/init.d/cron restart 2>/dev/null
+}
+
+write_block() {
+	local enabled mode weekday hour minute dow
+
+	config_load epgserver
+	config_get_bool enabled main enabled 0
+	config_get mode main schedule_mode daily
+	config_get weekday main schedule_weekday 1
+	config_get hour main schedule_hour 4
+	config_get minute main schedule_minute 0
+
+	[ "$enabled" -eq 1 ] || return 0
+
+	case "$hour" in
+		''|*[!0-9]*) hour=4 ;;
+	esac
+	[ "$hour" -ge 0 ] 2>/dev/null && [ "$hour" -le 23 ] || hour=4
+
+	case "$minute" in
+		''|*[!0-9]*) minute=0 ;;
+	esac
+	[ "$minute" -ge 0 ] 2>/dev/null && [ "$minute" -le 59 ] || minute=0
+
+	if [ "$mode" = "weekly" ]; then
+		case "$weekday" in
+			''|*[!0-6]*) weekday=1 ;;
+		esac
+		dow="$weekday"
+	else
+		dow='*'
+	fi
+
+	mkdir -p /etc/crontabs
+
+	if [ -s "$CRONTAB" ] && [ -n "$(tail -c1 "$CRONTAB")" ]; then
+		echo >> "$CRONTAB"
+	fi
+
+	{
+		echo "$BEGIN_MARK"
+		echo "$minute $hour * * $dow /usr/bin/epgserver-job cron"
+		echo "$END_MARK"
+	} >> "$CRONTAB"
+
+	reload_cron
+}
+
+case "$1" in
+	clear)
+		remove_block
+		reload_cron
+		;;
+	*)
+		remove_block
+		write_block
+		;;
+esac

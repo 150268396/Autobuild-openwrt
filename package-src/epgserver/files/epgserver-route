@@ -1,16 +1,20 @@
 #!/bin/sh
-# epgserver-route：通过 IPTV 接口为 IPTV 网段注入路由。
+# 应用 IPTV 路由：支持多组“接口 + 网段”，全部同时生效。
 #
-#   epgserver-route apply   创建（或重建）UCI 中配置的路由
-#   epgserver-route clear   删除之前创建的路由
+#   config route
+#       option iface 'iptv1'
+#       list prefix '182.138.3.142/32'
+#       option use_gateway '1'
+#       option enabled '1'
 #
-# 当所配置的 IPTV 接口 up 时，iface hotplug 脚本会自动应用这些路由；
-# 每次执行计划任务前也会重新应用。
+#   epgserver-route apply   重建全部路由
+#   epgserver-route clear   清除之前加的路由
 
 . /lib/functions.sh
 . /lib/functions/network.sh
 
 STATE_FILE=/tmp/epgserver_route.state
+STATE_TMP=/tmp/epgserver_route.state.new
 LOG_TAG=epgserver-route
 
 log() {
@@ -51,57 +55,39 @@ add_route() {
 		return 0
 	fi
 
-	log "添加路由失败 $net (gw=${gw:--} dev=$dev)"
+	log "添加路由失败: $net (gw=${gw:--} dev=$dev)"
 	return 1
 }
 
 clear_state() {
-	local old_gw old_dev old_nets net
+	local gw dev nets net
 
 	[ -f "$STATE_FILE" ] || return 0
 
-	read -r old_gw old_dev old_nets < "$STATE_FILE"
-	[ "$old_gw" = "-" ] && old_gw=""
-	[ "$old_dev" = "-" ] && old_dev=""
+	while read -r gw dev nets; do
+		[ "$gw" = "-" ] && gw=""
+		[ "$dev" = "-" ] && dev=""
 
-	for net in $old_nets; do
-		delete_route "$net" "$old_gw" "$old_dev"
-	done
+		for net in $nets; do
+			delete_route "$net" "$gw" "$dev"
+		done
+	done < "$STATE_FILE"
 
 	rm -f "$STATE_FILE"
 }
 
-NETS=""
+apply_one() {
+	local iface="$1"
+	local prefixes="$2"
+	local use_gw="$3"
+	local gw dev net
 
-_collect_prefix() {
-	NETS="$NETS $1"
-}
-
-apply_routes() {
-	local iface route_enabled use_gw gw dev net
-
-	config_load epgserver
-	config_get iface main iface ""
-	config_get_bool route_enabled main route_enabled 0
-	config_get_bool use_gw main route_use_gateway 1
-
-	if [ "$route_enabled" -ne 1 ] || [ -z "$iface" ]; then
-		clear_state
-		return 0
-	fi
-
-	NETS=""
-	config_list_foreach main route_prefix _collect_prefix
-
-	if [ -z "$NETS" ]; then
-		clear_state
-		return 0
-	fi
+	[ -n "$iface" ] && [ -n "$prefixes" ] || return 0
 
 	network_get_device dev "$iface"
 	if [ -z "$dev" ]; then
-		log "接口 $iface 未找到对应设备"
-		return 1
+		log "接口 $iface 没有对应设备，跳过"
+		return 0
 	fi
 
 	gw=""
@@ -110,25 +96,73 @@ apply_routes() {
 		[ "$gw" = "0.0.0.0" ] && gw=""
 	fi
 
-	clear_state
-
-	for net in $NETS; do
+	for net in $prefixes; do
 		add_route "$net" "$gw" "$dev"
 	done
 
-	printf '%s %s %s\n' "${gw:--}" "${dev:--}" "$NETS" > "$STATE_FILE"
-	log "已在 $dev 上应用路由 (网关=${gw:--}):$NETS"
+	printf '%s %s %s\n' "${gw:--}" "$dev" "$prefixes" >> "$STATE_TMP"
+	log "$iface ($dev) <- $prefixes"
+}
+
+FOUND=0
+PREFIXES=""
+
+_collect_prefix() {
+	PREFIXES="$PREFIXES $1"
+}
+
+apply_section() {
+	local enabled use_gw iface
+
+	FOUND=1
+
+	config_get_bool enabled "$1" enabled 1
+	[ "$enabled" -eq 1 ] || return 0
+
+	config_get_bool use_gw "$1" use_gateway 1
+	config_get iface "$1" iface ""
+
+	PREFIXES=""
+	config_list_foreach "$1" prefix _collect_prefix
+
+	apply_one "$iface" "$PREFIXES" "$use_gw"
+}
+
+apply_legacy() {
+	local iface use_gw
+
+	config_get iface main iface ""
+	config_get_bool use_gw main route_use_gateway 1
+
+	PREFIXES=""
+	config_list_foreach main route_prefix _collect_prefix
+
+	apply_one "$iface" "$PREFIXES" "$use_gw"
+}
+
+apply_routes() {
+	local master
+
+	config_load epgserver
+	config_get_bool master main route_enabled 0
+
+	clear_state
+	: > "$STATE_TMP"
+
+	if [ "$master" -eq 1 ]; then
+		FOUND=0
+		config_foreach apply_section route
+		[ "$FOUND" -eq 0 ] && apply_legacy
+	fi
+
+	mv -f "$STATE_TMP" "$STATE_FILE" 2>/dev/null
 }
 
 case "$1" in
-	apply)
-		apply_routes
-		;;
 	clear)
 		clear_state
 		;;
 	*)
-		echo "用法: $0 apply|clear" >&2
-		exit 1
+		apply_routes
 		;;
 esac

@@ -60,15 +60,24 @@ function scheduleText() {
 }
 
 function routeText() {
-	const iface = uciGet('iface', '');
-
-	if (uciGet('route_enabled', '0') !== '1' || !iface)
+	if (uciGet('route_enabled', '0') !== '1')
 		return _('Disabled');
 
-	const prefixes = uci.get('epgserver', 'main', 'route_prefix');
-	const count = Array.isArray(prefixes) ? prefixes.length : (prefixes ? 1 : 0);
+	const routes = (uci.sections('epgserver', 'route') || []).filter(function(s) {
+		return (s.enabled || '1') === '1' && s.iface;
+	});
 
-	return String.format('%s (%s)', iface, count);
+	if (!routes.length)
+		return _('Disabled');
+
+	const ifaces = [];
+
+	routes.forEach(function(s) {
+		if (ifaces.indexOf(s.iface) < 0)
+			ifaces.push(s.iface);
+	});
+
+	return String.format('%s (%s)', ifaces.join(', '), routes.length);
 }
 
 function reportError(err) {
@@ -414,38 +423,32 @@ function renderSettings() {
 
 return view.extend({
 	handleTask(ev, action) {
-		if (action === 'status') {
-			ui.addNotification(null, E('p', {}, _('正在读取状态…')), 'info');
-
-			return fs.exec('/usr/bin/epgserver', [ 'status' ]).then(function(r) {
-				const out = String((r.stdout || '') + (r.stderr || '')).trim() || _('(无输出)');
-
-				ui.addNotification(null, E('pre', { 'style': 'white-space:pre-wrap' }, out.slice(0, 2000)),
-					(r.code === 0) ? 'info' : 'error');
-				return refreshLog();
-			}).catch(function(err) {
-				ui.addNotification(null, E('p', {},
-					_('状态读取失败：') + ((err && (err.message || err)) || 'unknown error')), 'error');
-			});
+		if (typeof ev === 'string') {
+			action = ev;
+			ev = null;
 		}
 
-		ui.addNotification(null, E('p', {}, _('已提交任务：') + action + _('，正在后台执行…')), 'info');
+		ui.addNotification(null, E('p', {}, _('已提交任务：') + action + _('，请稍候查看日志')), 'info');
 
-		return fs.exec('/usr/bin/epgserver-async', [ action ]).then(function() {
+		return fs.write('/tmp/epgserver.trigger', action).then(function() {
 			return new Promise(function(resolve) {
-				window.setTimeout(resolve, 1500);
+				window.setTimeout(resolve, 2500);
 			});
 		}).then(refreshLog).catch(function(err) {
 			const message = (err && (err.message || err.toString())) || 'unknown error';
 
 			ui.addNotification(null, E('p', {},
-				_('任务启动失败：') + action + ' — ' + message), 'error');
+				_('任务提交失败：') + action + ' — ' + message), 'error');
 		});
 	},
 
 	handleApplyRoutes() {
-		return fs.exec('/usr/sbin/epgserver-route', [ 'apply' ]).then(function() {
-			ui.addNotification(null, E('p', {}, _('Routes applied.')), 'info');
+		ui.addNotification(null, E('p', {}, _('已提交：重新应用路由')), 'info');
+
+		return fs.write('/tmp/epgserver.trigger', 'routes').then(function() {
+			return new Promise(function(resolve) {
+				window.setTimeout(resolve, 1500);
+			});
 		}).catch(reportError);
 	},
 
@@ -453,7 +456,11 @@ return view.extend({
 		return this.handleSave(ev).then(function() {
 			return callUciCommit('epgserver').catch(function() {});
 		}).then(function() {
-			return fs.exec('/etc/init.d/epgserver', [ 'restart' ]).catch(reportError);
+			return fs.write('/tmp/epgserver.trigger', 'reload').catch(function() {});
+		}).then(function() {
+			return new Promise(function(resolve) {
+				window.setTimeout(resolve, 1500);
+			});
 		}).then(function() {
 			return ui.changes.apply(mode == '0');
 		});
@@ -528,23 +535,31 @@ return view.extend({
 
 		o.depends('enabled', '1');
 
-		o = s.taboption('routing', widgets.NetworkSelect, 'iface', _('IPTV interface'));
-		o.noaliases = true;
-		o.optional = true;
-
 		o = s.taboption('routing', form.Flag, 'route_enabled', _('Enable route injection'));
 		o.default = '0';
 		o.rmempty = false;
 
-		o = s.taboption('routing', form.DynamicList, 'route_prefix', _('Route prefixes'),
-			_('One CIDR per entry, e.g. 182.138.3.142/32 or 222.215.145.0/24.'));
-		o.datatype = 'cidr';
-		o.placeholder = '182.138.3.142/32';
-		o.depends('route_enabled', '1');
+		o = s.taboption('routing', form.SectionValue, '_routes', form.GridSection, 'route', _('路由规则'));
 
-		o = s.taboption('routing', form.Flag, 'route_use_gateway', _('Use interface gateway'));
-		o.default = '1';
-		o.depends('route_enabled', '1');
+		const rs = o.subsection;
+		rs.anonymous = true;
+		rs.addremove = true;
+
+		let ro;
+
+		ro = rs.option(widgets.NetworkSelect, 'iface', _('IPTV 接口'));
+		ro.noaliases = true;
+
+		ro = rs.option(form.DynamicList, 'prefix', _('IPTV 网段'),
+			_('一行一个 CIDR，例如 182.138.3.142/32 或 222.215.145.0/24。'));
+		ro.datatype = 'cidr';
+		ro.placeholder = '182.138.3.142/32';
+
+		ro = rs.option(form.Flag, 'use_gateway', _('使用接口网关'));
+		ro.default = '1';
+
+		ro = rs.option(form.Flag, 'enabled', _('启用'));
+		ro.default = '1';
 
 		o = s.taboption('advanced', form.DummyValue, '_jsoncfg');
 		o.remove = function() {};
@@ -634,7 +649,7 @@ return view.extend({
 			const button = function(action, title, style) {
 				return E('button', {
 					'class': 'cbi-button ' + (style || ''),
-					'click': ui.createHandlerFn(self, 'handleTask', action)
+					'click': function() { return self.handleTask(action); }
 				}, [ title ]);
 			};
 

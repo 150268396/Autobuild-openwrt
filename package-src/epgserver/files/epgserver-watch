@@ -1,0 +1,35 @@
+#!/bin/sh
+# 常驻小守护：轮询 /tmp/epgserver.trigger，收到动作后在后台执行。
+#
+# 之所以不用 nohup / rpcd exec：部分固件的 busybox 没有 nohup，
+# 而 rpcd 的 file exec 要等 stdout/stderr 都 EOF，后台任务一跑就超时。
+#
+# 触发文件内容：
+#   channels | epg | generate | external | status | cleanup | find-key
+#   routes   重新应用 IPTV 路由
+#   reload   重建定时任务（UCI 改过定时设置后）
+
+TRIGGER=/tmp/epgserver.trigger
+
+while :; do
+	if [ -s "$TRIGGER" ]; then
+		action=$(head -n 1 "$TRIGGER" 2>/dev/null | tr -cd 'a-z-')
+		rm -f "$TRIGGER"
+
+		case "$action" in
+			channels|epg|generate|external|status|cleanup|find-key)
+				/usr/bin/epgserver-job "$action"
+				;;
+			routes)
+				/usr/sbin/epgserver-route apply
+				;;
+			reload)
+				/usr/sbin/epgserver-cron apply
+				;;
+			*)
+				;;
+		esac
+	fi
+
+	sleep 2
+done

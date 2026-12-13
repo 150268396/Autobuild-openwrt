@@ -49,14 +49,18 @@ define Package/epgserver/install
 	$(INSTALL_BIN) ./files/epgserver $(1)/usr/bin/epgserver
 	$(INSTALL_BIN) ./files/epgserver-job $(1)/usr/bin/epgserver-job
 	$(INSTALL_BIN) ./files/epgserver-async $(1)/usr/bin/epgserver-async
+	$(INSTALL_BIN) ./files/epgserver-watch $(1)/usr/bin/epgserver-watch
 	$(INSTALL_DIR) $(1)/usr/sbin
 	$(INSTALL_BIN) ./files/epgserver-route $(1)/usr/sbin/epgserver-route
+	$(INSTALL_BIN) ./files/epgserver-cron $(1)/usr/sbin/epgserver-cron
 	$(INSTALL_DIR) $(1)/etc/hotplug.d/iface
 	$(INSTALL_BIN) ./files/99-epgserver-route $(1)/etc/hotplug.d/iface/99-epgserver-route
 	$(INSTALL_DIR) $(1)/etc/init.d
 	$(INSTALL_BIN) ./files/epgserver.init $(1)/etc/init.d/epgserver
 	$(INSTALL_DIR) $(1)/etc/config
 	$(INSTALL_CONF) ./files/epgserver.config $(1)/etc/config/epgserver
+	$(INSTALL_DIR) $(1)/etc/uci-defaults
+	$(INSTALL_BIN) ./files/epgserver-uci-defaults $(1)/etc/uci-defaults/99-epgserver-route
 endef
 
 $(eval $(call BuildPackage,epgserver))
