@@ -326,9 +326,8 @@ function renderSources(data) {
 	]);
 }
 
-function renderPlatform(data, ydCfg) {
+function renderPlatform(data, huaweiCfg, zteCfg, ydCfg) {
 	const cur = (data && data.platform) || 'huawei';
-	const ydEnabled = !!(ydCfg && ydCfg.enabled);
 	const boxes = {};
 
 	const row = document.createElement('div');
@@ -353,7 +352,7 @@ function renderPlatform(data, ydCfg) {
 
 	boxes.huawei.checked = (cur === 'huawei');
 	boxes.zte.checked = (cur === 'zte');
-	boxes.yd.checked = (cur === 'yd') || ydEnabled;
+	boxes.yd.checked = (cur === 'yd') || !!(ydCfg && ydCfg.enabled);
 
 	const btn = mkButton(_('保存'), 'cbi-button-apply', function() {
 		const h = boxes.huawei.checked;
@@ -371,17 +370,28 @@ function renderPlatform(data, ydCfg) {
 		}
 
 		const target = h ? 'huawei' : (z ? 'zte' : 'yd');
-		const ydOn = y && (h || z);
+		const flags = { huawei: !!h, zte: !!z, yd: !!y };
+		const configs = { huawei: huaweiCfg, zte: zteCfg, yd: ydCfg };
 
 		saveSection('platform', { platform: target }).then(function() {
-			if (!ydCfg)
-				return;
+			let chain = Promise.resolve();
 
-			const next = {};
-			Object.keys(ydCfg).forEach(function(k) { next[k] = ydCfg[k]; });
-			next.enabled = !!ydOn;
+			/* 勾选哪个平台，就把该平台参数里的 enabled 设为 true，其余设为 false */
+			Object.keys(flags).forEach(function(name) {
+				const cfg = configs[name];
 
-			return saveSection('settings-yd', next);
+				if (!cfg)
+					return;
+
+				chain = chain.then(function() {
+					const next = {};
+					Object.keys(cfg).forEach(function(k) { next[k] = cfg[k]; });
+					next.enabled = flags[name];
+					return saveSection('settings-' + name, next);
+				});
+			});
+
+			return chain;
 		}).then(function() {
 			/* 默认平台变了，让守护进程按新平台重新应用路由 */
 			fs.write('/tmp/epgserver.trigger', 'routes').catch(function() {});
@@ -523,6 +533,23 @@ function renderPlatformForm(platform, data) {
 		if (val !== null && typeof val === 'object')
 			return;
 
+		/* “启用”不做输入，显示为状态标签（由「默认平台」勾选决定） */
+		if (key === 'enabled') {
+			const on = !!val;
+			const badge = document.createElement('span');
+			badge.textContent = on ? _('已启用') : _('未启用');
+			badge.title = _('由「默认平台」的勾选决定');
+			badge.style.display = 'inline-block';
+			badge.style.padding = '.15em .7em';
+			badge.style.borderRadius = '1em';
+			badge.style.fontSize = '12px';
+			badge.style.color = '#fff';
+			badge.style.background = on ? '#16a34a' : '#dc2626';
+
+			fields.appendChild(mkFieldCell(fieldLabel(key), key, badge));
+			return;
+		}
+
 		const el = document.createElement('input');
 
 		if (typeof val === 'boolean') {
@@ -604,7 +631,7 @@ function renderSettings() {
 	load(sel.value);
 
 	return E('div', {}, [
-		E('p', { 'class': 'cbi-value-description' }, _('各平台的抓包参数，按字段填写即可。')),
+		E('p', { 'class': 'cbi-value-description' }, _('各平台的抓包参数，按字段填写即可；最上面的“启用”由「默认平台」的勾选决定。')),
 		E('div', { 'style': 'margin-bottom:.6em' }, [ sel ]),
 		holder
 	]);
@@ -1044,9 +1071,14 @@ return view.extend({
 					loadSection('sources').then(function(d) { content.innerHTML = ''; content.appendChild(renderSources(d)); }).catch(reportError);
 				}
 				else if (key === 'platform') {
-					Promise.all([ loadSection('platform'), loadSection('settings-yd') ]).then(function(res) {
+					Promise.all([
+						loadSection('platform'),
+						loadSection('settings-huawei'),
+						loadSection('settings-zte'),
+						loadSection('settings-yd')
+					]).then(function(res) {
 						content.innerHTML = '';
-						content.appendChild(renderPlatform(res[0], res[1]));
+						content.appendChild(renderPlatform(res[0], res[1], res[2], res[3]));
 					}).catch(reportError);
 				}
 				else if (key === 'settings') {
