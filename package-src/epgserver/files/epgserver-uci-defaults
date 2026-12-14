@@ -47,6 +47,24 @@ case "$old_actions" in
 		;;
 esac
 
+# 旧的单时间（schedule_hour/schedule_minute）迁移成 schedule_times 列表
+old_h=$(uci -q get epgserver.main.schedule_hour)
+old_m=$(uci -q get epgserver.main.schedule_minute)
+if [ -z "$(uci -q get epgserver.main.schedule_times)" ] && [ -n "$old_h" ]; then
+	[ -n "$old_m" ] || old_m=0
+
+	h=$(echo "$old_h" | sed 's/^0*//')
+	m=$(echo "$old_m" | sed 's/^0*//')
+	[ -n "$h" ] || h=0
+	[ -n "$m" ] || m=0
+	[ ${#h} -eq 1 ] && h="0$h"
+	[ ${#m} -eq 1 ] && m="0$m"
+
+	uci -q add_list "epgserver.main.schedule_times=$h:$m"
+	uci -q delete epgserver.main.schedule_hour
+	uci -q delete epgserver.main.schedule_minute
+fi
+
 uci -q commit epgserver
 
 exit 0

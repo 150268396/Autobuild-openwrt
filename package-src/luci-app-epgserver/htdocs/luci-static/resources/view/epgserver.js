@@ -36,13 +36,24 @@ function uciGet(opt, def) {
 	return (val == null || val === '') ? def : val;
 }
 
+function scheduleTimes() {
+	let times = uci.get('epgserver', 'main', 'schedule_times');
+
+	if (!times) {
+		times = pad2(uciGet('schedule_hour', '4')) + ':' + pad2(uciGet('schedule_minute', '0'));
+	}
+
+	if (!Array.isArray(times))
+		times = String(times).split(/[,\s]+/).filter(function(x) { return x; });
+
+	return times || [];
+}
+
 function scheduleText() {
 	if (uciGet('enabled', '0') !== '1')
 		return _('Disabled');
 
-	const hour = pad2(uciGet('schedule_hour', '4'));
-	const minute = pad2(uciGet('schedule_minute', '0'));
-	const time = hour + ':' + minute;
+	const time = scheduleTimes().join(', ');
 
 	if (uciGet('schedule_mode', 'daily') !== 'weekly')
 		return String.format(_('Daily at %s'), time);
@@ -931,20 +942,22 @@ return view.extend({
 
 		o.depends({ enabled: '1', schedule_mode: 'weekly' });
 
-		o = s.taboption('schedule', form.ListValue, 'schedule_hour', _('Hour'));
-		o.default = '4';
+		o = s.taboption('schedule', form.DynamicList, 'schedule_times', _('执行时间'),
+			_('可以添加多个时间，每个一行 HH:MM，例如 04:00 和 18:00；到点各跑一次。'));
+		o.default = '04:00';
+		o.placeholder = '04:00';
+		o.validate = function(section_id, value) {
+			if (value == null || value === '')
+				return true;
 
-		for (let h = 0; h < 24; h++)
-			o.value(String(h), pad2(h));
+			const list = Array.isArray(value) ? value : [ value ];
 
-		o.depends('enabled', '1');
+			for (let i = 0; i < list.length; i++)
+				if (!/^([01]?[0-9]|2[0-3]):[0-5][0-9]$/.test(String(list[i])))
+					return _('时间格式应为 HH:MM，例如 04:00');
 
-		o = s.taboption('schedule', form.ListValue, 'schedule_minute', _('Minute'));
-		o.default = '0';
-
-		for (let mm = 0; mm < 60; mm += 5)
-			o.value(String(mm), pad2(mm));
-
+			return true;
+		};
 		o.depends('enabled', '1');
 
 		o = s.taboption('schedule', form.MultiValue, 'actions', _('定时执行的动作'),

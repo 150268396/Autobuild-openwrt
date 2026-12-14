@@ -36,18 +36,9 @@ write_block() {
 	config_get weekday main schedule_weekday 1
 	config_get hour main schedule_hour 4
 	config_get minute main schedule_minute 0
+	config_get times main schedule_times ""
 
 	[ "$enabled" -eq 1 ] || return 0
-
-	case "$hour" in
-		''|*[!0-9]*) hour=4 ;;
-	esac
-	[ "$hour" -ge 0 ] 2>/dev/null && [ "$hour" -le 23 ] || hour=4
-
-	case "$minute" in
-		''|*[!0-9]*) minute=0 ;;
-	esac
-	[ "$minute" -ge 0 ] 2>/dev/null && [ "$minute" -le 59 ] || minute=0
 
 	if [ "$mode" = "weekly" ]; then
 		case "$weekday" in
@@ -58,6 +49,33 @@ write_block() {
 		dow='*'
 	fi
 
+	# 优先用 schedule_times 列表（可多个时间），旧配置退回 hour/minute
+	TIMES=""
+	for t in $(echo "$times" | tr ',' ' '); do
+		th=${t%%:*}
+		tm=${t##*:}
+
+		case "$th" in ''|*[!0-9]*) continue ;; esac
+		case "$tm" in ''|*[!0-9]*) continue ;; esac
+		[ "$th" -le 23 ] && [ "$tm" -le 59 ] || continue
+
+		TIMES="$TIMES $th:$tm"
+	done
+
+	if [ -z "$TIMES" ]; then
+		case "$hour" in
+			''|*[!0-9]*) hour=4 ;;
+		esac
+		[ "$hour" -ge 0 ] 2>/dev/null && [ "$hour" -le 23 ] || hour=4
+
+		case "$minute" in
+			''|*[!0-9]*) minute=0 ;;
+		esac
+		[ "$minute" -ge 0 ] 2>/dev/null && [ "$minute" -le 59 ] || minute=0
+
+		TIMES=" $hour:$minute"
+	fi
+
 	mkdir -p /etc/crontabs
 
 	if [ -s "$CRONTAB" ] && [ -n "$(tail -c1 "$CRONTAB")" ]; then
@@ -66,7 +84,9 @@ write_block() {
 
 	{
 		echo "$BEGIN_MARK"
-		echo "$minute $hour * * $dow /usr/bin/epgserver-job cron"
+		for t in $TIMES; do
+			echo "${t##*:} ${t%%:*} * * $dow /usr/bin/epgserver-job cron"
+		done
 		echo "$END_MARK"
 	} >> "$CRONTAB"
 
