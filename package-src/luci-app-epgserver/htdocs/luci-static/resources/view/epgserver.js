@@ -13,8 +13,6 @@ const callUciCommit = rpc.declare({
 	params: [ 'config' ]
 });
 
-const PLATFORMS = [ 'huawei', 'zte', 'yd' ];
-
 function platformLabel(p) {
 	return ({ huawei: '华为', zte: '中兴', yd: '移动' })[p] || p;
 }
@@ -73,8 +71,10 @@ function routeText() {
 	const ifaces = [];
 
 	routes.forEach(function(s) {
-		if (ifaces.indexOf(s.iface) < 0)
-			ifaces.push(s.iface);
+		const item = s.platform ? platformLabel(s.platform) + ':' + s.iface : s.iface;
+
+		if (ifaces.indexOf(item) < 0)
+			ifaces.push(item);
 	});
 
 	return String.format('%s (%s)', ifaces.join(', '), routes.length);
@@ -372,6 +372,8 @@ function renderPlatform(data, ydCfg) {
 
 			return saveSection('settings-yd', next);
 		}).then(function() {
+			/* 默认平台变了，让守护进程按新平台重新应用路由 */
+			fs.write('/tmp/epgserver.trigger', 'routes').catch(function() {});
 			notify(_('默认平台已保存'));
 		}).catch(reportError);
 	});
@@ -501,6 +503,11 @@ function renderPlatformForm(platform, data) {
 
 	Object.keys(data || {}).forEach(function(key) {
 		const val = data[key];
+
+		/* 平台标识由“默认平台”决定（华为/中兴/移动），这里不再显示，
+		   以免看起来像“只在华为设置里有平台标识”。 */
+		if (key === 'platform')
+			return;
 
 		if (val !== null && typeof val === 'object')
 			return;
@@ -901,14 +908,6 @@ return view.extend({
 			_('Directory where XMLTV/M3U files are written. Leave empty for the default.'));
 		o.placeholder = '/mnt/sdb1/iptv';
 
-		o = s.taboption('general', form.ListValue, 'platform', _('Platform'));
-		o.default = 'huawei';
-
-		for (let i = 0; i < PLATFORMS.length; i++)
-			o.value(PLATFORMS[i], platformLabel(PLATFORMS[i]));
-
-		o.value('all', _('全部（主平台+移动）'));
-
 		o = s.taboption('general', form.Value, 'days', _('Days to fetch'),
 			_('Number of days of EPG data to fetch (0 means platform default).'));
 		o.datatype = 'uinteger';
@@ -951,16 +950,17 @@ return view.extend({
 		o = s.taboption('schedule', form.MultiValue, 'actions', _('定时执行的动作'),
 			_('按勾选顺序依次执行；没勾的动作不会被定时任务执行，但页面上仍可手动点。'));
 		o.default = [ 'epg', 'generate' ];
+		o.value('external', _('抓取外部 EPG'));
 		o.value('channels', _('抓取频道'));
 		o.value('epg', _('抓取 EPG'));
 		o.value('generate', _('生成 XMLTV / M3U'));
-		o.value('external', _('抓取外部 EPG'));
 		o.value('cleanup', _('清理缓存'));
 		o.depends('enabled', '1');
 
 		o = s.taboption('routing', form.Flag, 'route_enabled', _('Enable route injection'));
 		o.default = '0';
 		o.rmempty = false;
+		o.description = _('只应用“对应平台”属于当前默认平台（主平台 + 移动）的规则；“（不限）”的规则始终应用。默认平台变化后会自动重新应用路由。');
 
 		o = s.taboption('routing', form.SectionValue, '_routes', form.GridSection, 'route', _('路由规则'));
 
@@ -972,6 +972,12 @@ return view.extend({
 
 		ro = rs.option(widgets.NetworkSelect, 'iface', _('IPTV 接口'));
 		ro.noaliases = true;
+
+		ro = rs.option(form.ListValue, 'platform', _('对应平台'));
+		ro.value('', _('（不限）'));
+		ro.value('huawei', '华为');
+		ro.value('zte', '中兴');
+		ro.value('yd', '移动');
 
 		ro = rs.option(form.DynamicList, 'prefix', _('IPTV 网段'),
 			_('一行一个 CIDR，例如 182.138.3.142/32 或 222.215.145.0/24。'));
