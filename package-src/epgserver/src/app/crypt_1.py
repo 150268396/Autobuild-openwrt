@@ -4,7 +4,7 @@
 反推 key 的输出规则（全部走 print）：
 - 开始：打印扫描范围和进程数
 - 过程中：每 30 秒或每 5% 打一次（先到先打），带速度、剩余时间
-- 成功：打印 key、试了多少、耗时，并写 /mnt/sdb1/iptv-data/config/key.txt
+- 成功：打印 key、试了多少、耗时，并写 /mnt/sda1/iptv-data/config/key.txt
 - 失败：打印已试数量、耗时
 """
 import datetime
@@ -87,7 +87,7 @@ def _make_executor(workers: int):
 
 def _save_key_backup(key: str) -> str:
     try:
-        path = Path(os.environ.get("IPTV_DATA_DIR", "/mnt/sdb1/iptv-data")) / "config" / "key.txt"
+        path = Path(os.environ.get("IPTV_DATA_DIR", "/mnt/sda1/iptv-data")) / "config" / "key.txt"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(
             f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S}\n"

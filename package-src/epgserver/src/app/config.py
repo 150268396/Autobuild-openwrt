@@ -29,13 +29,13 @@ except ImportError:  # 非 Windows
 
 # ════════════════════════════════════════════════════════════════
 # 目录布局（OpenWrt + USB/SSD 版）
-#   程序目录   = /mnt/sdb1/epgserver
-#   DATA_ROOT  = /mnt/sdb1/iptv-data   内部数据（JSON、频道缓存、EPG 列表）
-#   WEB_ROOT   = /mnt/sdb1/iptv        Web 实际输出；/www/iptv 软链接到这里
+#   程序目录   = /mnt/sda1/epgserver
+#   DATA_ROOT  = /mnt/sda1/iptv-data   内部数据（JSON、频道缓存、EPG 列表）
+#   WEB_ROOT   = /mnt/sda1/iptv        Web 实际输出；/www/iptv 软链接到这里
 #   CONFIG_DIR = DATA_ROOT/config      只放 app_config.json 和 key.txt
 # ════════════════════════════════════════════════════════════════
-DATA_ROOT = Path(os.environ.get("IPTV_DATA_DIR", "/mnt/sdb1/iptv-data"))
-WEB_ROOT  = Path(os.environ.get("IPTV_WEB_DIR",  "/mnt/sdb1/iptv"))
+DATA_ROOT = Path(os.environ.get("IPTV_DATA_DIR", "/mnt/sda1/iptv-data"))
+WEB_ROOT  = Path(os.environ.get("IPTV_WEB_DIR",  "/mnt/sda1/iptv"))
 
 JSON_DIR        = DATA_ROOT / "json"          # 各平台/外部按天节目 JSON
 CONFIG_DIR      = DATA_ROOT / "config"        # 只放主配置 + key.txt

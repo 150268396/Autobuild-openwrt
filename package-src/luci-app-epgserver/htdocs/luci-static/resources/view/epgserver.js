@@ -940,11 +940,11 @@ return view.extend({
 
 		o = s.taboption('general', form.Value, 'data_dir', _('Data directory'),
 			_('Directory for JSON/config/cache files. Leave empty for the default.'));
-		o.placeholder = '/mnt/sdb1/iptv-data';
+		o.placeholder = '/mnt/sda1/iptv-data';
 
 		o = s.taboption('general', form.Value, 'web_dir', _('Web output directory'),
 			_('Directory where XMLTV/M3U files are written. Leave empty for the default.'));
-		o.placeholder = '/mnt/sdb1/iptv';
+		o.placeholder = '/mnt/sda1/iptv';
 
 		o = s.taboption('general', form.Value, 'days', _('Days to fetch'),
 			_('Number of days of EPG data to fetch (0 means platform default).'));
