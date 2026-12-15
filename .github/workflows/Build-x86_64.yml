@@ -121,6 +121,9 @@ jobs:
       - name: 检出仓库
         uses: actions/checkout@v5
 
+      - name: 计算构建日期（CST）
+        run: echo "BUILD_DATE=$(TZ=Asia/Shanghai date +%Y%m%d)" >> $GITHUB_ENV
+
       # ---------- 2. 释放磁盘空间 ----------
       - name: 释放磁盘空间
         run: |
@@ -196,6 +199,10 @@ jobs:
           cp files/30-sysinfo.sh openwrt/package/base-files/files/etc/profile.d/30-sysinfo.sh
           cp files/openwrt_release openwrt/package/base-files/files/etc/openwrt_release
           cp files/os-release openwrt/package/base-files/files/etc/os-release
+          # 默认时区 Asia/Shanghai
+          mkdir -p openwrt/package/base-files/files/etc/uci-defaults
+          cp files/95-timezone openwrt/package/base-files/files/etc/uci-defaults/95-timezone
+          chmod +x openwrt/package/base-files/files/etc/uci-defaults/95-timezone
           # 本地包：IPTV EPG（epgserver + luci-app-epgserver，放到 package/ 即可被识别）
           cp -r package-src/epgserver openwrt/package/epgserver
           cp -r package-src/luci-app-epgserver openwrt/package/luci-app-epgserver
@@ -271,8 +278,9 @@ jobs:
 
           # EPG 服务器（可选，仅路由器/旁路由）
           if [[ "$REAL_TARGET" != *switch* && "$ENABLE_EPGSERVER" == "true" ]]; then
-            echo 'CONFIG_PACKAGE_epgserver=y' >> .config
-            echo 'CONFIG_PACKAGE_luci-app-epgserver=y' >> .config
+          echo 'CONFIG_PACKAGE_epgserver=y' >> .config
+          echo 'CONFIG_PACKAGE_luci-app-epgserver=y' >> .config
+          echo 'CONFIG_PACKAGE_zoneinfo-asia=y' >> .config
           fi
 
           # KMS（vlmcsd，可选，仅路由器/旁路由；diskman 已由 .config 控制，无需在此处理）
@@ -380,14 +388,14 @@ jobs:
       - name: 上传固件
         uses: actions/upload-artifact@v7
         with:
-          name: mowrt-${{ env.FW_VERSION }}-x86_64-${{ matrix.mode }}
+          name: mowrt-${{ env.FW_VERSION }}-${{ env.BUILD_DATE }}-x86_64-${{ matrix.mode }}
           path: openwrt/bin/targets/*/*/*
-          retention-days: 30
+          retention-days: 3
 
       - name: 上传 luci 安装包（单独）
         uses: actions/upload-artifact@v7
         with:
-          name: mowrt-${{ env.FW_VERSION }}-x86_64-${{ matrix.mode }}-luci
+          name: mowrt-${{ env.FW_VERSION }}-${{ env.BUILD_DATE }}-x86_64-${{ matrix.mode }}-luci
           path: openwrt/bin/packages/**/luci-*
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 3

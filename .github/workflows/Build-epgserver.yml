@@ -41,6 +41,9 @@ jobs:
       - name: 检出仓库
         uses: actions/checkout@v5
 
+      - name: 计算构建日期（CST）
+        run: echo "BUILD_DATE=$(TZ=Asia/Shanghai date +%Y%m%d)" >> $GITHUB_ENV
+
       - name: 释放磁盘空间
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/hostedtoolcache || true
@@ -108,10 +111,10 @@ jobs:
       - name: 上传插件包（只传 epgserver 相关）
         uses: actions/upload-artifact@v7
         with:
-          name: epgserver-${{ env.FW_VERSION }}
+          name: epgserver-${{ env.FW_VERSION }}-${{ env.BUILD_DATE }}
           path: |
             sdk/bin/packages/**/epgserver*
             sdk/bin/packages/**/luci-app-epgserver*
             sdk/bin/packages/**/luci-i18n-epgserver*
           if-no-files-found: warn
-          retention-days: 7
+          retention-days: 3
