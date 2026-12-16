@@ -220,26 +220,33 @@ jobs:
           V=1.1.16
           BASE="https://github.com/rustdesk/rustdesk-server/releases/download/${V}"
           mkdir -p /tmp/rd
-          for b in hbbs hbbr; do
-            DEB="rustdesk-server-${b}_${V}_${ARCH}.deb"
-            if curl -fsSL -o "/tmp/rd/${b}.deb" "${BASE}/${DEB}"; then
-              mkdir -p "/tmp/rd/${b}"
-              ( cd "/tmp/rd/${b}" && ar x "../${b}.deb" && tar xf data.tar.* \
-                  && find . -name "${b}" -type f -exec cp -f {} /tmp/rd/ \; ) \
-                || echo "!! 解包 ${DEB} 失败"
-            else
-              echo "!! ${ARCH} 架构没有 ${DEB}，跳过 ${b}"
-            fi
-          done
-          mkdir -p package/base-files/files/usr/bin
-          for b in hbbs hbbr; do
-            if [ -f "/tmp/rd/${b}" ]; then
-              cp -f "/tmp/rd/${b}" package/base-files/files/usr/bin/
-              chmod +x "package/base-files/files/usr/bin/${b}"
-            fi
-          done
-          ls -l package/base-files/files/usr/bin/ 2>/dev/null || true
-          [ -f package/base-files/files/usr/bin/hbbs ] || echo "!! 未取得 RustDesk 二进制（该架构可能无预编译包），界面仍会编译，可刷机后手动上传 hbbs/hbbr"
+          # 官方 zip 里的 hbbs/hbbr 是 x86_64-unknown-linux-musl 构建，可直接用于 OpenWrt。
+          if curl -fsSL -o "/tmp/rd/rustdesk-server-linux-${ARCH}.zip" \
+              "${BASE}/rustdesk-server-linux-${ARCH}.zip"; then
+            rm -rf /tmp/rd/extract
+            mkdir -p /tmp/rd/extract
+            unzip -oq "/tmp/rd/rustdesk-server-linux-${ARCH}.zip" -d /tmp/rd/extract \
+              || echo "!! 解压 rustdesk-server-linux-${ARCH}.zip 失败"
+          else
+            echo "!! ${ARCH} 架构没有 rustdesk-server-linux-${ARCH}.zip，跳过 RustDesk 二进制"
+          fi
+          # 用预编译二进制包替换上游源码包：只打包 hbbs/hbbr/init/配置，
+          # 不再构建 rustdesk-server 源码，避免拉入 rust/host 及其 LLVM 下载。
+          if [ -d feeds/packages/net/rustdesk-server ]; then
+            mkdir -p feeds/packages/net/rustdesk-server/files
+            cp -f ../files/rustdesk-server.Makefile feeds/packages/net/rustdesk-server/Makefile
+            for b in hbbs hbbr; do
+              srcbin="$(find /tmp/rd/extract -type f -name "${b}" 2>/dev/null | head -n 1 || true)"
+              if [ -n "${srcbin}" ]; then
+                cp -f "${srcbin}" "feeds/packages/net/rustdesk-server/files/${b}"
+                chmod +x "feeds/packages/net/rustdesk-server/files/${b}"
+              fi
+            done
+            ls -l feeds/packages/net/rustdesk-server/files/ 2>/dev/null || true
+            [ -f feeds/packages/net/rustdesk-server/files/hbbs ] || echo "!! 未取得 RustDesk 二进制（该架构可能无预编译包），界面仍会编译，可刷机后手动上传 hbbs/hbbr"
+          else
+            echo "!! 当前源码没有 rustdesk-server 包，跳过 RustDesk 预编译包替换"
+          fi
 
       # ---------- 5. 载入配置 + defconfig 补全 ----------
       - name: 载入配置并 defconfig 补全
@@ -291,6 +298,12 @@ jobs:
 
           # 修复 weechat 的循环依赖（会让 defconfig 报错并丢配置，导致中文包等丢失）
           rm -rf package/feeds/packages/weechat package/feeds/luci/luci-app-weechat 2>/dev/null || true
+
+          # rust 主机工具链：旧 feed 会下载已过期的 CI LLVM 产物（404），
+          # 上游 OpenWrt 已改为 download-ci-llvm=false。
+          if [ -f feeds/packages/lang/rust/Makefile ]; then
+            sed -i 's/--set=llvm\.download-ci-llvm=true/--set=llvm.download-ci-llvm=false/' feeds/packages/lang/rust/Makefile
+          fi
 
           # 目标设备固定
           DEVCONF='CONFIG_TARGET_x86_64_DEVICE_generic=y'
