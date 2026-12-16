@@ -1,0 +1,209 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Project-Id-Version: PACKAGE VERSION\n"
+"Last-Translator: Automatically generated\n"
+"Language-Team: none\n"
+"Language: zh_Hans\n"
+"MIME-Version: 1.0\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "(empty)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "Cleanup cache"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "Daily"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "Daily at %s"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "Data directory"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "Days to fetch"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "Directory for JSON/config/cache files. Leave empty for the default."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "Directory where XMLTV/M3U files are written. Leave empty for the default."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "Disabled"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "EPG Server"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "Enable scheduled task"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "Fetch EPG"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "Fetch channel lists and EPG data from China IPTV platforms, then generate XMLTV and M3U files."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "Fetch channels"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "Fetch external EPG"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "Frequency"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "Friday"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "Generate XMLTV / M3U"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "General Settings"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "Hour"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "Loading..."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "Log"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "Minute"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "Monday"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "Number of days of EPG data to fetch (0 means platform default)."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "Platform"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "Refresh log"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "Saturday"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "Schedule"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "Schedule: "
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "Status"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "Sunday"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "Task started, check the log below."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "Tasks"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "Thursday"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "Tuesday"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "Web output directory"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "Wednesday"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "Weekday"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "Weekly"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "Weekly on %s at %s"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "Apply routes now"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "Enable route injection"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "Interface & Routing"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "IPTV interface"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "One CIDR per entry, e.g. 182.138.3.142/32 or 222.215.145.0/24."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "Route prefixes"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "Routes applied."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "Routes: "
+msgstr ""
+
+#: htdocs/luci-static/resources/view/epgserver.js
+msgid "Use interface gateway"
+msgstr ""

@@ -25,7 +25,7 @@
 
 1. 把本仓库推送到 GitHub；
 2. 打开 **Actions → 编译 mowrt 25.12 固件 → Run workflow**；
-3. 下拉选择**设备**（`x86_64` / `CR660X` / `Newifi_D2`，按工作流而定），一次运行会**并行编译「纯交换机 / 路由器 / 旁路由」三种模式**（Artifacts 分别产出）；在 `packages` 里填要追加的源码自带插件（空格分隔，见下方插件清单）；如需要 IPTV 组播（`rtp2httpd` + `luci-app-rtp2httpd` + `igmpproxy` + 99-iptv 默认配置），勾选 `iptv`；在 `frp` 里选服务端/客户端，x86_64 需要 RustDesk 再勾 `rustdesk`、需要 KMS 激活服务器再勾 `kms`；如果是 CR660X，在 `cr660x_model` 里选具体型号（CR6606/CR6608/CR6609）；可选在 `ipaddr` / `gateway` 填自定义管理 IP / 上游网关，在 `wifi_ssid_2g` / `wifi_ssid_5g` / `wifi_pass` 填 WiFi 名称与密码（留空都用默认）；点击运行；
+3. 下拉选择**设备**（`x86_64` / `CR660X` / `Newifi_D2`，按工作流而定），一次运行会**并行编译「纯交换机 / 路由器 / 旁路由」三种模式**（Artifacts 分别产出）；在 `packages` 里填要追加的源码自带插件（空格分隔，见下方插件清单）；如需要 IPTV 组播（`rtp2httpd` + `luci-app-rtp2httpd` + `igmpproxy` + 99-iptv 默认配置），勾选 `iptv`；在 `frp` 里选服务端/客户端，x86_64 需要 RustDesk 再勾 `rustdesk`、需要 KMS 激活服务器再勾 `kms`；如果是 CR660X，在 `cr660x_model` 里选具体型号（CR6606/CR6608/CR6609）；可选在 `ipaddr` 填管理 IP（如 `192.168.2.1`）：填 `x.x.x.1` 时 路由=`.1`、旁路由=`.249`、交换机=`.248`；填其它值（如 `.3`）时 路由=`.1`、旁路由/交换机=该值；旁路由/交换机网关都=`x.x.x.1`（`gateway` 可覆盖），在 `wifi_ssid_2g` / `wifi_ssid_5g` / `wifi_pass` 填 WiFi 名称与密码（留空都用默认）；点击运行；
 4. 编译完成后，在运行页下载固件（Artifacts，保留 30 天）。
 
 ## 三类固件的默认行为

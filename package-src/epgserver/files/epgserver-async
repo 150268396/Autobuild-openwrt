@@ -1,0 +1,28 @@
+#!/bin/sh
+# 把动作写入触发文件，由 epgserver-watch 在后台执行。
+#
+# 用法：epgserver-async <channels|epg|generate|external|status|cleanup|find-key|routes|reload>
+#
+# 不用 nohup（部分固件没有），也不走 rpcd exec（它会等 stdout EOF 而超时）。
+
+action="$1"
+
+case "$action" in
+	channels|epg|generate|external|status|cleanup|find-key|routes|reload) ;;
+	*)
+		echo "epgserver-async: 未知操作: $action" >&2
+		exit 1
+		;;
+esac
+
+mkdir -p /var/log 2>/dev/null
+
+# 守护进程没跑就先拉起来（会顺带重建定时任务）
+if ! pgrep -f epgserver-watch >/dev/null 2>&1; then
+	/etc/init.d/epgserver start >/dev/null 2>&1
+fi
+
+logger -t epgserver "提交动作: $action" 2>/dev/null
+echo "$action" > /tmp/epgserver.trigger
+
+exit 0

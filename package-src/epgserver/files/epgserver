@@ -1,0 +1,14 @@
+#!/bin/sh
+# epgserver 包装脚本：把 UCI 选项映射为 epgserver 能识别的环境变量
+# （IPTV_DATA_DIR / IPTV_WEB_DIR）后启动它。
+
+. /lib/functions.sh
+
+config_load epgserver
+config_get data_dir main data_dir ""
+config_get web_dir main web_dir ""
+
+[ -n "$data_dir" ] && export IPTV_DATA_DIR="$data_dir"
+[ -n "$web_dir" ] && export IPTV_WEB_DIR="$web_dir"
+
+exec /usr/bin/python3 /usr/lib/epgserver/main.py "$@"

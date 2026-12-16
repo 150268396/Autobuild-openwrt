@@ -1,0 +1,70 @@
+#!/bin/sh
+# 把旧的单条路由配置（main.iface / main.route_prefix）迁移成 config route 段。
+# 由 uci-defaults 在安装/升级时执行一次，幂等。
+
+[ -f /etc/config/epgserver ] || exit 0
+
+iface=$(uci -q get epgserver.main.iface)
+prefixes=$(uci -q get epgserver.main.route_prefix)
+
+[ -n "$iface" ] || exit 0
+[ -n "$prefixes" ] || exit 0
+
+# 已经有 route 段就不迁移
+if uci -q show epgserver | grep -q '=route$'; then
+	exit 0
+fi
+
+sid=$(uci -q add epgserver route)
+[ -n "$sid" ] || exit 0
+
+uci -q set "epgserver.$sid.iface=$iface"
+uci -q set "epgserver.$sid.enabled=1"
+
+enabled=$(uci -q get epgserver.main.route_enabled)
+[ "$enabled" = "0" ] && uci -q set "epgserver.$sid.enabled=0"
+
+use_gw=$(uci -q get epgserver.main.route_use_gateway)
+[ -n "$use_gw" ] && uci -q set "epgserver.$sid.use_gateway=$use_gw"
+
+for p in $prefixes; do
+	uci -q add_list "epgserver.$sid.prefix=$p"
+done
+
+uci -q delete epgserver.main.iface
+uci -q delete epgserver.main.route_prefix
+uci -q delete epgserver.main.route_use_gateway
+uci -q delete epgserver.main.platform
+
+# 旧的 actions 是逗号字符串，界面用的是多选列表，转成 list
+old_actions=$(uci -q get epgserver.main.actions)
+case "$old_actions" in
+	*,*)
+		uci -q delete epgserver.main.actions
+		for a in $(echo "$old_actions" | tr ',' ' '); do
+			uci -q add_list "epgserver.main.actions=$a"
+		done
+		;;
+esac
+
+# 旧的单时间（schedule_hour/schedule_minute）迁移成 schedule_times 列表
+old_h=$(uci -q get epgserver.main.schedule_hour)
+old_m=$(uci -q get epgserver.main.schedule_minute)
+if [ -z "$(uci -q get epgserver.main.schedule_times)" ] && [ -n "$old_h" ]; then
+	[ -n "$old_m" ] || old_m=0
+
+	h=$(echo "$old_h" | sed 's/^0*//')
+	m=$(echo "$old_m" | sed 's/^0*//')
+	[ -n "$h" ] || h=0
+	[ -n "$m" ] || m=0
+	[ ${#h} -eq 1 ] && h="0$h"
+	[ ${#m} -eq 1 ] && m="0$m"
+
+	uci -q add_list "epgserver.main.schedule_times=$h:$m"
+	uci -q delete epgserver.main.schedule_hour
+	uci -q delete epgserver.main.schedule_minute
+fi
+
+uci -q commit epgserver
+
+exit 0

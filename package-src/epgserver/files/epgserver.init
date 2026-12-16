@@ -1,0 +1,32 @@
+#!/bin/sh /etc/rc.common
+# 启动触发文件守护进程，并按 UCI 的定时设置维护 crontab。
+
+START=99
+STOP=10
+
+USE_PROCD=1
+
+start_service() {
+	/usr/sbin/epgserver-cron apply
+	/usr/sbin/epgserver-route apply >/dev/null 2>&1
+
+	procd_open_instance
+	procd_set_param command /usr/bin/epgserver-watch
+	procd_set_param respawn 3600 5 5
+	procd_set_param stdout 0
+	procd_set_param stderr 0
+	procd_close_instance
+}
+
+service_triggers() {
+	procd_add_reload_trigger "epgserver"
+}
+
+reload_service() {
+	/usr/sbin/epgserver-cron apply
+	/usr/sbin/epgserver-route apply >/dev/null 2>&1
+}
+
+stop_service() {
+	/usr/sbin/epgserver-cron clear
+}
