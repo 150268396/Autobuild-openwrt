@@ -187,6 +187,9 @@ jobs:
           ./scripts/feeds install -p luci luci-app-autoreboot
           ./scripts/feeds install -p luci luci-app-diskman
           if [ "$ENABLE_KMS" = "true" ]; then
+            # 用 package/vlmcsd 的自定义源码包替换 feeds 同名包，避免
+            # luci-app-vlmcsd 自带的 init/config 与 feeds/vlmcsd 冲突。
+            rm -rf package/feeds/packages/vlmcsd
             ./scripts/feeds install -p luci luci-app-vlmcsd
           fi
 
@@ -230,9 +233,11 @@ jobs:
           else
             echo "!! ${ARCH} 架构没有 rustdesk-server-linux-${ARCH}.zip，跳过 RustDesk 二进制"
           fi
-          # 用预编译二进制包替换上游源码包：只打包 hbbs/hbbr/init/配置，
-          # 不再构建 rustdesk-server 源码，避免拉入 rust/host 及其 LLVM 下载。
-          if [ -d feeds/packages/net/rustdesk-server ]; then
+          # 官方 OpenWrt 的 luci-app-rustdesk-server 不依赖 rustdesk-server 源包，
+          # 直接使用 /usr/bin/hbbs、/usr/bin/hbbr；ImmortalWrt 旧版 LuCI 依赖
+          # rustdesk-server 源包，则需要替换其 Makefile 为预编译二进制包。
+          if [ -d feeds/packages/net/rustdesk-server ] && \
+             grep -q '+rustdesk-server' feeds/luci/applications/luci-app-rustdesk-server/Makefile 2>/dev/null; then
             mkdir -p feeds/packages/net/rustdesk-server/files
             cp -f ../files/rustdesk-server.Makefile feeds/packages/net/rustdesk-server/Makefile
             for b in hbbs hbbr; do
@@ -245,7 +250,16 @@ jobs:
             ls -l feeds/packages/net/rustdesk-server/files/ 2>/dev/null || true
             [ -f feeds/packages/net/rustdesk-server/files/hbbs ] || echo "!! 未取得 RustDesk 二进制（该架构可能无预编译包），界面仍会编译，可刷机后手动上传 hbbs/hbbr"
           else
-            echo "!! 当前源码没有 rustdesk-server 包，跳过 RustDesk 预编译包替换"
+            mkdir -p package/base-files/files/usr/bin
+            for b in hbbs hbbr; do
+              srcbin="$(find /tmp/rd/extract -type f -name "${b}" 2>/dev/null | head -n 1 || true)"
+              if [ -n "${srcbin}" ]; then
+                cp -f "${srcbin}" "package/base-files/files/usr/bin/${b}"
+                chmod +x "package/base-files/files/usr/bin/${b}"
+              fi
+            done
+            ls -l package/base-files/files/usr/bin/ 2>/dev/null || true
+            [ -f package/base-files/files/usr/bin/hbbs ] || echo "!! 未取得 RustDesk 二进制（该架构可能无预编译包），界面仍会编译，可刷机后手动上传 hbbs/hbbr"
           fi
 
       # ---------- 5. 载入配置 + defconfig 补全 ----------
