@@ -242,6 +242,9 @@ jobs:
           if [[ "$REAL_TARGET" == x86_64* ]]; then
             ./scripts/feeds install -p luci luci-app-diskman
             if [ "$ENABLE_KMS" = "true" ]; then
+              # 用 package/vlmcsd 的自定义源码包替换 feeds 同名包，避免
+              # luci-app-vlmcsd 自带的 init/config 与 feeds/vlmcsd 冲突。
+              rm -rf package/feeds/packages/vlmcsd
               ./scripts/feeds install -p luci luci-app-vlmcsd
             fi
           fi
@@ -276,26 +279,44 @@ jobs:
           V=1.1.16
           BASE="https://github.com/rustdesk/rustdesk-server/releases/download/${V}"
           mkdir -p /tmp/rd
-          for b in hbbs hbbr; do
-            DEB="rustdesk-server-${b}_${V}_${ARCH}.deb"
-            if curl -fsSL -o "/tmp/rd/${b}.deb" "${BASE}/${DEB}"; then
-              mkdir -p "/tmp/rd/${b}"
-              ( cd "/tmp/rd/${b}" && ar x "../${b}.deb" && tar xf data.tar.* \
-                  && find . -name "${b}" -type f -exec cp -f {} /tmp/rd/ \; ) \
-                || echo "!! 解包 ${DEB} 失败"
-            else
-              echo "!! ${ARCH} 架构没有 ${DEB}，跳过 ${b}"
-            fi
-          done
-          mkdir -p package/base-files/files/usr/bin
-          for b in hbbs hbbr; do
-            if [ -f "/tmp/rd/${b}" ]; then
-              cp -f "/tmp/rd/${b}" package/base-files/files/usr/bin/
-              chmod +x "package/base-files/files/usr/bin/${b}"
-            fi
-          done
-          ls -l package/base-files/files/usr/bin/ 2>/dev/null || true
-          [ -f package/base-files/files/usr/bin/hbbs ] || echo "!! 未取得 RustDesk 二进制（该架构可能无预编译包），界面仍会编译，可刷机后手动上传 hbbs/hbbr"
+          # 官方 zip 里的 hbbs/hbbr 是 x86_64-unknown-linux-musl 构建，可直接用于 OpenWrt。
+          if curl -fsSL -o "/tmp/rd/rustdesk-server-linux-${ARCH}.zip" \
+              "${BASE}/rustdesk-server-linux-${ARCH}.zip"; then
+            rm -rf /tmp/rd/extract
+            mkdir -p /tmp/rd/extract
+            unzip -oq "/tmp/rd/rustdesk-server-linux-${ARCH}.zip" -d /tmp/rd/extract \
+              || echo "!! 解压 rustdesk-server-linux-${ARCH}.zip 失败"
+          else
+            echo "!! ${ARCH} 架构没有 rustdesk-server-linux-${ARCH}.zip，跳过 RustDesk 二进制"
+          fi
+          # 官方 OpenWrt 的 luci-app-rustdesk-server 不依赖 rustdesk-server 源包，
+          # 直接使用 /usr/bin/hbbs、/usr/bin/hbbr；ImmortalWrt 旧版 LuCI 依赖
+          # rustdesk-server 源包，则需要替换其 Makefile 为预编译二进制包。
+          if [ -d feeds/packages/net/rustdesk-server ] && \
+             grep -q '+rustdesk-server' feeds/luci/applications/luci-app-rustdesk-server/Makefile 2>/dev/null; then
+            mkdir -p feeds/packages/net/rustdesk-server/files
+            cp -f ../files/rustdesk-server.Makefile feeds/packages/net/rustdesk-server/Makefile
+            for b in hbbs hbbr; do
+              srcbin="$(find /tmp/rd/extract -type f -name "${b}" 2>/dev/null | head -n 1 || true)"
+              if [ -n "${srcbin}" ]; then
+                cp -f "${srcbin}" "feeds/packages/net/rustdesk-server/files/${b}"
+                chmod +x "feeds/packages/net/rustdesk-server/files/${b}"
+              fi
+            done
+            ls -l feeds/packages/net/rustdesk-server/files/ 2>/dev/null || true
+            [ -f feeds/packages/net/rustdesk-server/files/hbbs ] || echo "!! 未取得 RustDesk 二进制（该架构可能无预编译包），界面仍会编译，可刷机后手动上传 hbbs/hbbr"
+          else
+            mkdir -p package/base-files/files/usr/bin
+            for b in hbbs hbbr; do
+              srcbin="$(find /tmp/rd/extract -type f -name "${b}" 2>/dev/null | head -n 1 || true)"
+              if [ -n "${srcbin}" ]; then
+                cp -f "${srcbin}" "package/base-files/files/usr/bin/${b}"
+                chmod +x "package/base-files/files/usr/bin/${b}"
+              fi
+            done
+            ls -l package/base-files/files/usr/bin/ 2>/dev/null || true
+            [ -f package/base-files/files/usr/bin/hbbs ] || echo "!! 未取得 RustDesk 二进制（该架构可能无预编译包），界面仍会编译，可刷机后手动上传 hbbs/hbbr"
+          fi
 
       # ---------- 4.7 MTK WiFi 适配（自动桥接 br-lan + SSID；已去掉界面汉化）----------
       - name: MTK WiFi 适配（自动桥接 br-lan + SSID）
@@ -377,6 +398,12 @@ jobs:
 
           # 修复 weechat 的循环依赖（会让 defconfig 报错并丢配置，导致中文包等丢失）
           rm -rf package/feeds/packages/weechat package/feeds/luci/luci-app-weechat 2>/dev/null || true
+
+          # rust 主机工具链：旧 feed 会下载已过期的 CI LLVM 产物（404），
+          # 上游 OpenWrt 已改为 download-ci-llvm=false。
+          if [ -f feeds/packages/lang/rust/Makefile ]; then
+            sed -i 's/--set=llvm\.download-ci-llvm=true/--set=llvm.download-ci-llvm=false/' feeds/packages/lang/rust/Makefile
+          fi
 
           # 目标设备：CR660X 由 cr660x_model 选择 CR6606/CR6608/CR6609；其余设备固定
           case "$REAL_TARGET" in

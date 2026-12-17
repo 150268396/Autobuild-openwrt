@@ -55,7 +55,10 @@
 - **frp** 下拉：`不编译` / `服务端(frps)` / `客户端(frpc)` / `服务端加客户端`；
 - **rustdesk** 勾选框：编译 RustDesk 服务端，**仅 x86_64**（MIPS 无预编译二进制，CR660X/Newifi_D2 会跳过）。
 
-x86_64 勾选 RustDesk 时，构建会自动下载 `hbbs`/`hbbr` 放进镜像；其它架构只有 FRP。
+x86_64 勾选 RustDesk 时，构建会自动下载官方 musl zip 里的 `hbbs`/`hbbr` 放进镜像：
+官方 OpenWrt 直接放到 `/usr/bin`（其 `luci-app-rustdesk-server` 不依赖 `rustdesk-server` 源包）；
+ImmortalWrt 旧版 LuCI 依赖 `rustdesk-server` 源包，则用本地预编译二进制包替换，不编译 Rust 源码。
+其它架构只有 FRP。
 
 ## 根分区大小（VMDK / ESXi）
 

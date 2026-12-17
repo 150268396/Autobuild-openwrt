@@ -1139,6 +1139,17 @@ return view.extend({
 				E('p', {}, [ _('定时任务：'), E('strong', {}, scheduleText()) ]),
 				E('p', {}, [ _('路由注入：'), E('strong', {}, routeText()) ]),
 				E('div', { 'style': 'display:flex;gap:.5em;flex-wrap:wrap;margin-bottom:.75em' }, [
+					E('button', {
+						'class': 'cbi-button cbi-button-reset',
+						'title': _('立即按“接口与路由”里的规则重新添加 IPTV 网段路由。'),
+						'click': ui.createHandlerFn(self, 'handleApplyRoutes')
+					}, [ _('Apply routes now') ]),
+					button('external', _('Fetch external EPG'),
+						'',
+						_('下载“高级配置 → 外部 EPG 源”里启用的源，解析后并入 EPG。')),
+					button('status', _('Status'),
+						'',
+						_('查看各平台状态、缓存数量、输出目录和最终文件路径。')),
 					button('channels', _('Fetch channels'), 'cbi-button-apply',
 						_('抓取当前平台（或全部平台）的频道列表，写入频道缓存，供生成 M3U 使用。')),
 					button('epg', _('Fetch EPG'), 'cbi-button-apply',
@@ -1146,20 +1157,9 @@ return view.extend({
 					button('generate', _('Generate XMLTV / M3U'),
 						'',
 						_('把已缓存的频道和节目单合并，生成 epg.xml 与 iptv.m3u 到 Web 输出目录。')),
-					button('external', _('Fetch external EPG'),
-						'',
-						_('下载“高级配置 → 外部 EPG 源”里启用的源，解析后并入 EPG。')),
 					button('cleanup', _('Cleanup cache'),
 						'',
-						_('删除旧的频道缓存和 EPG 缓存文件，不影响已生成的输出文件。')),
-					button('status', _('Status'),
-						'',
-						_('查看各平台状态、缓存数量、输出目录和最终文件路径。')),
-					E('button', {
-						'class': 'cbi-button cbi-button-reset',
-						'title': _('立即按“接口与路由”里的规则重新添加 IPTV 网段路由。'),
-						'click': ui.createHandlerFn(self, 'handleApplyRoutes')
-					}, [ _('Apply routes now') ])
+						_('删除旧的频道缓存和 EPG 缓存文件，不影响已生成的输出文件。'))
 				]),
 				E('div', { 'style': 'display:flex;justify-content:space-between;align-items:center' }, [
 					E('h3', {}, [
