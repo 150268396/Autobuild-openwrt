@@ -1,11 +1,11 @@
 # ============================================================
-#  mowrt 25.12 固件（基于 OpenWrt）—— 单一工作流（x86_64 / CR660X / Newifi_D2）
-#  源码：x86_64 → openwrt/openwrt v25.12.6；CR660X / Newifi_D2 → yangchlin/immortalwrt openwrt-25.12
-#  主题：Carbon 默认（另含 Vantage）
+#  mowrt 25.12 固件（基于 OpenWrt）—— 单一工作流（x86_64 / CR660X / Newifi_D2 / PSG1218 / RT-N56U）
+#  源码：x86_64 → openwrt/openwrt v25.12.6；ramips 设备 → yangchlin/immortalwrt openwrt-25.12
+#  主题：Carbon 默认（另含 Vantage）；PSG1218 的 8M/16M 版本由 psg1218_flash 选择
 #  交换机（*-switch）：99-switch——网口全并 br-lan、无 WAN、关 DHCP、192.168.6.5
 #  路由器（*.config）：99-router——保留 WAN/NAT/DHCP/PPPoE，管理 IP 192.168.6.2
 #  旁路由（*-bypass）：99-bypass——无 WAN、网关/DNS 指向主路由、192.168.6.2
-#  无线：x86_64 无 WiFi；CR660X / Newifi_D2 带 WiFi
+#  无线：x86_64 无 WiFi；CR660X / Newifi_D2 / PSG1218 / RT-N56U 带 WiFi
 #  一次运行用 matrix 并行编译所选设备的三种模式（保留设备选择）
 #  插件：packages 输入（空格分隔源码自带插件名）；x86_64 额外默认带 diskman、可选 kms（vlmcsd）
 # ============================================================
@@ -25,6 +25,8 @@ on:
           - x86_64
           - CR660X
           - Newifi_D2
+          - PSG1218
+          - RT-N56U
       source:
         description: '源码（auto=按设备自动 / openwrt 官方 / immortalwrt 上游 / yangchlin 你的分支）'
         required: true
@@ -74,6 +76,14 @@ on:
           - CR6606
           - CR6608
           - CR6609
+      psg1218_flash:
+        description: 'PSG1218 闪存容量（仅 PSG1218 生效）：16M=16MB 分区/完整版；8M=原厂 8MB 分区/精简版'
+        required: false
+        type: choice
+        default: '16M'
+        options:
+          - 16M
+          - 8M
       packages:
         description: '追加源码自带插件（空格分隔，如 luci-app-ttyd luci-app-ddns；见 PLUGINS.md / PLUGINS-immortalwrt.md）'
         required: false
@@ -113,6 +123,7 @@ env:
   ENABLE_RUSTDESK: ${{ github.event.inputs.rustdesk }}
   ENABLE_KMS: ${{ github.event.inputs.kms }}
   CR660X_MODEL: ${{ github.event.inputs.cr660x_model }}
+  PSG1218_FLASH: ${{ github.event.inputs.psg1218_flash }}
   PACKAGES: ${{ github.event.inputs.packages }}
   IPADDR: ${{ github.event.inputs.ipaddr }}
   GWADDR: ${{ github.event.inputs.gateway }}
@@ -143,12 +154,18 @@ jobs:
         run: |
           DEV="${{ env.DEVICE }}"
           echo "REAL_TARGET=${DEV}${{ matrix.suffix }}" >> $GITHUB_ENV
-          # source=auto：x86_64 用官方源；MTK 设备用 yangchlin 源（含 MTK 闭源 WiFi 驱动）
+          # PSG1218 按闪存容量选择配置文件：16M=PSG1218*.config，8M=PSG1218-8M*.config
+          CONFIG_NAME="${DEV}${{ matrix.suffix }}"
+          if [[ "$DEV" == PSG1218 && "${PSG1218_FLASH:-16M}" == 8M* ]]; then
+            CONFIG_NAME="PSG1218-8M${{ matrix.suffix }}"
+          fi
+          echo "CONFIG_NAME=$CONFIG_NAME" >> $GITHUB_ENV
+          # source=auto：按架构选源——x86_64 用官方源；ramips 设备用 yangchlin 源（含 MTK 闭源 WiFi 驱动）
           case "$SRC" in
             auto)
               case "$DEV" in
-                CR660X*|Newifi_D2*) REPO_URL=https://github.com/yangchlin/immortalwrt; REPO_BRANCH=openwrt-25.12 ;;
-                *) REPO_URL=https://github.com/openwrt/openwrt; REPO_BRANCH=v25.12.6 ;;
+                x86_64*) REPO_URL=https://github.com/openwrt/openwrt; REPO_BRANCH=v25.12.6 ;;
+                *) REPO_URL=https://github.com/yangchlin/immortalwrt; REPO_BRANCH=openwrt-25.12 ;;
               esac
               ;;
             openwrt)     REPO_URL=https://github.com/openwrt/openwrt; REPO_BRANCH=v25.12.6 ;;
@@ -193,7 +210,7 @@ jobs:
           git clone --depth 1 -b $REPO_BRANCH $REPO_URL openwrt
           cd openwrt
           # rtp2httpd（IPTV 组播转单播）：x86_64 + 官方源才需要外部 stackia feed（锁 v3.17.2）；
-          # immortalwrt（CR660X / Newifi_D2）自带该包，不再追加外部源。
+          # yangchlin/immortalwrt（ramips 设备）自带该包，不再追加外部源。
           case "$REAL_TARGET" in
             x86_64*)
               case "$SRC" in
@@ -347,7 +364,19 @@ jobs:
       - name: 载入配置并 defconfig 补全
         working-directory: openwrt
         run: |
-          cp ../${{ env.REAL_TARGET }}.config .config
+          cp ../${{ env.CONFIG_NAME }}.config .config
+
+          # PSG1218 16MB（W25Q128F）：扩展 rev.B 的 firmware 分区并放宽镜像大小限制；
+          # psg1218_flash=16M（默认）时应用补丁；8M 时保持 OpenWrt 原厂 8MB 分区/镜像大小
+          if [[ "$REAL_TARGET" == PSG1218* && "${PSG1218_FLASH:-16M}" == 16M* ]]; then
+            sed -i 's|reg = <0x50000 0x7b0000>;|reg = <0x50000 0xfb0000>;|' \
+              target/linux/ramips/dts/mt7620a_phicomm_psg1218b.dts
+            sed -i '/^define Device\/phicomm_psg1218b$/,/^endef$/{s/IMAGE_SIZE := 7872k/IMAGE_SIZE := 16064k/}' \
+              target/linux/ramips/image/mt7620.mk
+            echo "已应用 PSG1218 16MB 分区补丁"
+          elif [[ "$REAL_TARGET" == PSG1218* ]]; then
+            echo "PSG1218 8MB：使用原厂 8MB 分区/镜像大小"
+          fi
 
           # 追加用户指定的源码自带插件（空格分隔，见 PLUGINS.md / PLUGINS-immortalwrt.md）
           for p in $PACKAGES; do
@@ -409,6 +438,8 @@ jobs:
           case "$REAL_TARGET" in
             x86_64*)    DEVCONF='CONFIG_TARGET_x86_64_DEVICE_generic=y' ;;
             Newifi_D2*) DEVCONF='CONFIG_TARGET_ramips_mt7621_DEVICE_d-team_newifi-d2=y' ;;
+            PSG1218*)   DEVCONF='CONFIG_TARGET_ramips_mt7620_DEVICE_phicomm_psg1218b=y' ;;
+            RT-N56U*)   DEVCONF='CONFIG_TARGET_ramips_rt3883_DEVICE_asus_rt-n56u=y' ;;
             CR660X*)
               case "$CR660X_MODEL" in
                 CR6608*) DEVCONF='CONFIG_TARGET_ramips_mt7621_DEVICE_xiaomi_mi-router-cr6608=y' ;;
@@ -434,8 +465,8 @@ jobs:
           sed -i '/^CONFIG_GCC_VERSION=/d; /^CONFIG_GCC_USE_VERSION=/d; /^CONFIG_BINUTILS_VERSION=/d' .config
 
           make defconfig
-          echo "=== 主题确认（应命中 luci-theme-carbon=y）==="
-          grep -E "CONFIG_PACKAGE_luci-theme-carbon=y" .config || echo "!!! 未找到 carbon 主题"
+          echo "=== 主题确认（Carbon / Bootstrap 任一即可）==="
+          grep -qE "CONFIG_PACKAGE_luci-theme-(carbon|bootstrap)=y" .config && echo "主题 OK" || echo "!!! 未找到 LuCI 主题"
           echo "=== 中文语言包确认（应命中 luci-i18n-base-zh-cn=y）==="
           if ! grep -q "CONFIG_PACKAGE_luci-i18n-base-zh-cn=y" .config; then
             echo "!!! defconfig 丢了中文语言包，强制补回"
