@@ -29,6 +29,8 @@
 
 > **PSG1218 闪存说明**：工作流新增 `psg1218_flash` 输入框（默认 `16M`）：选 `16M` 时用 `PSG1218*.config`，并把 rev.B 的 firmware 分区从 `0x50000/0x7b0000` 扩到 `0x50000/0xfb0000`、`IMAGE_SIZE` 从 `7872k` 改为 `16064k`（对应 16MB 闪存 W25Q128F）；选 `8M` 时用 `PSG1218-8M*.config`，保持 OpenWrt 原厂 8MB 分区/镜像大小，不打分区补丁。16M 固件首次刷机请用 Breed / 原厂恢复方式写到 `0x50000`，且不要刷进原厂 8MB 的 K2。
 
+> **RT-N56U 8MB 说明**：构建 `RT-N56U` 时，工作流会自动忽略 `iptv`、`epgserver`、`frp` 选项，以及 `packages` 输入中的大包（`luci-app-ddns-go`、`ddns-go`、`rtp2httpd`、`epgserver`、`samba4`、`diskman`、`frp`、`rustdesk`、`python3`、`golang` 等，完整列表见工作流中的 `N56U_SKIP_PKGS`），避免 8MB 闪存镜像超限。RT-N56U 的 8MB 限制来自设备本身，与 `psg1218_flash` 无关。
+
 ## 用法
 
 1. 把本仓库推送到 GitHub；
