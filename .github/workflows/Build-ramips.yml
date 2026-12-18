@@ -2,6 +2,7 @@
 #  mowrt 25.12 固件 —— ramips 架构：MT7621（CR660X / Newifi_D2）/ MT7620（PSG1218）/ RT3883（RT-N56U）
 #  源码：yangchlin/immortalwrt openwrt-25.12（CR660X 含 MTK 闭源 WiFi 驱动）
 #  主题：Carbon 默认（另含 Vantage）；PSG1218 的 8M/16M 版本由 psg1218_flash 选择
+#  RT-N56U（8MB）：自动忽略 iptv / epgserver / frp 以及 packages 输入中的大包，避免镜像超限
 #  交换机（*-switch）：99-switch——网口全并 br-lan、无 WAN、关 DHCP、192.168.6.5
 #  路由器（*.config）：99-router——保留 WAN/NAT/DHCP/PPPoE，管理 IP 192.168.6.2
 #  旁路由（*-bypass）：99-bypass——无 WAN、网关/DNS 指向主路由、192.168.6.2
@@ -38,17 +39,17 @@ on:
           - immortalwrt
           - yangchlin
       iptv:
-        description: '编译 IPTV 相关（rtp2httpd + luci-app-rtp2httpd + igmpproxy + 99-iptv 默认配置，仅路由器/旁路由；immortalwrt 源码自带该包）'
+        description: '编译 IPTV 相关（rtp2httpd + luci-app-rtp2httpd + igmpproxy + 99-iptv 默认配置，仅路由器/旁路由；immortalwrt 源码自带该包；RT-N56U（8MB）自动忽略）'
         required: false
         type: boolean
         default: false
       epgserver:
-        description: '编译 IPTV EPG 服务器（epgserver + luci-app-epgserver，仅路由器/旁路由）'
+        description: '编译 IPTV EPG 服务器（epgserver + luci-app-epgserver，仅路由器/旁路由；RT-N56U（8MB）自动忽略）'
         required: false
         type: boolean
         default: false
       frp:
-        description: 'FRP 角色（仅路由器/旁路由）：不编译 / 服务端(frps) / 客户端(frpc) / 服务端加客户端'
+        description: 'FRP 角色（仅路由器/旁路由）：不编译 / 服务端(frps) / 客户端(frpc) / 服务端加客户端；RT-N56U（8MB）自动忽略'
         required: false
         type: choice
         default: '不编译'
@@ -75,7 +76,7 @@ on:
           - 16M
           - 8M
       packages:
-        description: '追加源码自带插件（空格分隔，如 luci-app-ttyd luci-app-ddns-go；见 PLUGINS-immortalwrt.md）'
+        description: '追加源码自带插件（空格分隔，如 luci-app-ttyd luci-app-ddns-go；见 PLUGINS-immortalwrt.md；RT-N56U（8MB）自动忽略大包）'
         required: false
         type: string
       ipaddr:
@@ -265,13 +266,29 @@ jobs:
             echo "PSG1218 8MB：使用原厂 8MB 分区/镜像大小"
           fi
 
+          # RT-N56U（8MB）自动忽略的大包列表（可按需增删；避免镜像超限）
+          N56U_SKIP_PKGS="luci-app-ddns-go ddns-go luci-app-rtp2httpd rtp2httpd igmpproxy luci-app-epgserver epgserver luci-app-samba4 luci-app-diskman luci-app-frpc luci-app-frps luci-app-rustdesk-server luci-theme-carbon luci-app-openclash openclash luci-app-passwall luci-app-passwall2 luci-app-ssr-plus v2ray-core xray-core sing-box luci-app-adguardhome adguardhome docker dockerd containerd nginx python3 golang"
+          is_n56u=0
+          case "$REAL_TARGET" in RT-N56U*) is_n56u=1 ;; esac
+
           # 追加用户指定的源码自带插件（空格分隔，见 PLUGINS-immortalwrt.md）
           for p in $PACKAGES; do
-            [ -n "$p" ] && echo "CONFIG_PACKAGE_${p}=y" >> .config
+            [ -z "$p" ] && continue
+            if [ "$is_n56u" = "1" ]; then
+              skip=0
+              for b in $N56U_SKIP_PKGS; do
+                [ "$p" = "$b" ] && skip=1 && break
+              done
+              if [ "$skip" = "1" ]; then
+                echo "RT-N56U（8MB）自动忽略大包：$p"
+                continue
+              fi
+            fi
+            echo "CONFIG_PACKAGE_${p}=y" >> .config
           done
 
-          # FRP：按用户选择加入服务端/客户端（仅路由器/旁路由）
-          if [[ "$REAL_TARGET" != *switch* ]]; then
+          # FRP：按用户选择加入服务端/客户端（仅路由器/旁路由；RT-N56U 8MB 自动忽略）
+          if [[ "$REAL_TARGET" != *switch* && "$REAL_TARGET" != RT-N56U* ]]; then
             if [[ "$FRP_ROLE" == *服务端* ]]; then
               echo 'CONFIG_PACKAGE_luci-app-frps=y' >> .config
               echo 'CONFIG_PACKAGE_luci-i18n-frps-zh-cn=y' >> .config
@@ -280,20 +297,26 @@ jobs:
               sed -i 's|^# CONFIG_PACKAGE_luci-app-frpc is not set.*$|CONFIG_PACKAGE_luci-app-frpc=y|' .config
               sed -i 's|^# CONFIG_PACKAGE_luci-i18n-frpc-zh-cn is not set.*$|CONFIG_PACKAGE_luci-i18n-frpc-zh-cn=y|' .config
             fi
+          elif [[ "$REAL_TARGET" == RT-N56U* && "$FRP_ROLE" != "不编译" ]]; then
+            echo "RT-N56U（8MB）自动忽略 FRP"
           fi
 
-          # IPTV（可选，仅路由器/旁路由）：rtp2httpd + igmpproxy（源码自带 feed）
-          if [[ "$REAL_TARGET" != *switch* && "$ENABLE_IPTV" == "true" ]]; then
+          # IPTV（可选，仅路由器/旁路由；RT-N56U 8MB 自动忽略）：rtp2httpd + igmpproxy
+          if [[ "$REAL_TARGET" != *switch* && "$REAL_TARGET" != RT-N56U* && "$ENABLE_IPTV" == "true" ]]; then
             echo 'CONFIG_PACKAGE_rtp2httpd=y' >> .config
             echo 'CONFIG_PACKAGE_luci-app-rtp2httpd=y' >> .config
             echo 'CONFIG_PACKAGE_igmpproxy=y' >> .config
+          elif [[ "$REAL_TARGET" == RT-N56U* && "$ENABLE_IPTV" == "true" ]]; then
+            echo "RT-N56U（8MB）自动忽略 IPTV"
           fi
 
-          # EPG 服务器（可选，仅路由器/旁路由）
-          if [[ "$REAL_TARGET" != *switch* && "$ENABLE_EPGSERVER" == "true" ]]; then
+          # EPG 服务器（可选，仅路由器/旁路由；RT-N56U 8MB 自动忽略）
+          if [[ "$REAL_TARGET" != *switch* && "$REAL_TARGET" != RT-N56U* && "$ENABLE_EPGSERVER" == "true" ]]; then
           echo 'CONFIG_PACKAGE_epgserver=y' >> .config
           echo 'CONFIG_PACKAGE_luci-app-epgserver=y' >> .config
           echo 'CONFIG_PACKAGE_zoneinfo-asia=y' >> .config
+          elif [[ "$REAL_TARGET" == RT-N56U* && "$ENABLE_EPGSERVER" == "true" ]]; then
+            echo "RT-N56U（8MB）自动忽略 EPG 服务器"
           fi
 
           # 修复 weechat 的循环依赖（会让 defconfig 报错并丢配置，导致中文包等丢失）
@@ -404,8 +427,8 @@ jobs:
           if [ -n "$WIFI_SSID_2G" ]; then sed -i "s|WIFI_SSID_2G='MyHome'|WIFI_SSID_2G='$(esc "$WIFI_SSID_2G")'|" "$DEST"; fi
           if [ -n "$WIFI_SSID_5G" ]; then sed -i "s|WIFI_SSID_5G='MyHome-5G'|WIFI_SSID_5G='$(esc "$WIFI_SSID_5G")'|" "$DEST"; fi
           if [ -n "$WIFI_PASS" ]; then sed -i "s|WIFI_PASS='1234567890'|WIFI_PASS='$(esc "$WIFI_PASS")'|" "$DEST"; fi
-          # IPTV 组播配置：仅路由器/旁路由，且用户勾选 iptv 时才写入
-          if [[ "$TARGET" != *switch* && "$ENABLE_IPTV" == "true" ]]; then
+          # IPTV 组播配置：仅路由器/旁路由，且用户勾选 iptv 时才写入（RT-N56U 8MB 自动忽略）
+          if [[ "$TARGET" != *switch* && "$TARGET" != RT-N56U* && "$ENABLE_IPTV" == "true" ]]; then
             cp ../99-iptv package/base-files/files/etc/uci-defaults/99-iptv
             chmod +x package/base-files/files/etc/uci-defaults/99-iptv
           fi
