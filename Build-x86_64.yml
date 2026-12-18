@@ -1,0 +1,428 @@
+# ============================================================
+#  mowrt 25.12 固件 —— x86_64 架构（纯交换机 / 路由器 / 旁路由 三模式同时编译）
+#  源码：openwrt/openwrt v25.12.6
+#  主题：Carbon 默认（另含 Vantage）
+#  交换机（x86_64-switch）：99-switch——网口全并 br-lan、无 WAN、关 DHCP、192.168.6.5
+#  路由器（x86_64）：99-router——保留 WAN/NAT/DHCP/PPPoE，管理 IP 192.168.6.2
+#  旁路由（x86_64-bypass）：99-bypass——无 WAN、网关/DNS 指向主路由、192.168.6.2
+#  WiFi：x86_64 不带无线驱动
+#  一次运行用 matrix 并行编译三种模式，不再单选 target
+#  插件：packages 输入（空格分隔源码自带插件名）；diskman 默认带、kms 可选（vlmcsd）
+# ============================================================
+
+name: 编译 mowrt x86_64 固件
+run-name: 'mowrt-x86_64-${{ inputs.version }} · ${{ inputs.source }}'
+
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: '源码（auto=按设备自动 / openwrt 官方 / immortalwrt 上游 / yangchlin 你的分支）'
+        required: true
+        type: choice
+        default: 'auto'
+        options:
+          - auto
+          - openwrt
+          - immortalwrt
+          - yangchlin
+      iptv:
+        description: '编译 IPTV 相关（rtp2httpd + luci-app-rtp2httpd + igmpproxy + 99-iptv 默认配置，仅路由器/旁路由；不需要就不勾）'
+        required: false
+        type: boolean
+        default: false
+      epgserver:
+        description: '编译 IPTV EPG 服务器（epgserver + luci-app-epgserver，仅路由器/旁路由）'
+        required: false
+        type: boolean
+        default: false
+      frp:
+        description: 'FRP 角色（仅路由器/旁路由）：不编译 / 服务端(frps) / 客户端(frpc) / 服务端加客户端'
+        required: false
+        type: choice
+        default: '不编译'
+        options:
+          - 不编译
+          - 服务端
+          - 客户端
+          - 服务端加客户端
+      rustdesk:
+        description: '编译 RustDesk 服务端（仅 x86_64 路由器/旁路由）'
+        required: false
+        type: boolean
+        default: false
+      kms:
+        description: '编译 KMS 激活服务器（vlmcsd + luci-app-vlmcsd，仅 x86_64 路由器/旁路由）'
+        required: false
+        type: boolean
+        default: false
+      packages:
+        description: '追加源码自带插件（空格分隔，如 luci-app-ttyd luci-app-ddns；见 PLUGINS.md）'
+        required: false
+        type: string
+      ipaddr:
+        description: '管理 IP（如 192.168.2.1）；=x.x.x.1 → 路由=.1、旁路由=.249、交换机=.248；其它值 → 路由=.1、旁路由/交换机=该值；旁路由/交换机网关=.1'
+        required: false
+        type: string
+      gateway:
+        description: '上游网关（可选，仅交换机/旁路由；留空则按 IP 推导同网段 .1）'
+        required: false
+        type: string
+      version:
+        description: '固件版本号（显示在运行名里，默认 25.12.6）'
+        required: false
+        type: string
+        default: '25.12.6'
+
+env:
+  SRC: ${{ github.event.inputs.source }}
+  ENABLE_IPTV: ${{ github.event.inputs.iptv }}
+  ENABLE_EPGSERVER: ${{ github.event.inputs.epgserver }}
+  FRP_ROLE: ${{ github.event.inputs.frp }}
+  ENABLE_RUSTDESK: ${{ github.event.inputs.rustdesk }}
+  ENABLE_KMS: ${{ github.event.inputs.kms }}
+  PACKAGES: ${{ github.event.inputs.packages }}
+  IPADDR: ${{ github.event.inputs.ipaddr }}
+  GWADDR: ${{ github.event.inputs.gateway }}
+  FW_VERSION: ${{ github.event.inputs.version }}
+  TZ: Asia/Shanghai
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mode: 纯交换机
+            suffix: '-switch'
+          - mode: 路由器
+            suffix: ''
+          - mode: 旁路由
+            suffix: '-bypass'
+
+    steps:
+      # ---------- 0. 解析目标（matrix 决定模式）----------
+      - name: 解析目标配置
+        run: |
+          echo "REAL_TARGET=x86_64${{ matrix.suffix }}" >> $GITHUB_ENV
+          case "$SRC" in
+            auto|openwrt)  REPO_URL=https://github.com/openwrt/openwrt; REPO_BRANCH=v25.12.6 ;;
+            immortalwrt)   REPO_URL=https://github.com/immortalwrt/immortalwrt; REPO_BRANCH=openwrt-25.12 ;;
+            yangchlin)     REPO_URL=https://github.com/yangchlin/immortalwrt; REPO_BRANCH=openwrt-25.12 ;;
+            *) echo "未知源码: $SRC"; exit 1 ;;
+          esac
+          echo "REPO_URL=$REPO_URL" >> $GITHUB_ENV
+          echo "REPO_BRANCH=$REPO_BRANCH" >> $GITHUB_ENV
+          echo "解析结果：$REAL_TARGET（${{ matrix.mode }}）"
+
+      # ---------- 1. 检出仓库 ----------
+      - name: 检出仓库
+        uses: actions/checkout@v5
+
+      - name: 计算构建日期（CST）
+        run: echo "BUILD_DATE=$(TZ=Asia/Shanghai date +%Y%m%d)" >> $GITHUB_ENV
+
+      # ---------- 2. 释放磁盘空间 ----------
+      - name: 释放磁盘空间
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/hostedtoolcache || true
+          df -h
+
+      # ---------- 3. 安装编译依赖 ----------
+      - name: 安装编译依赖
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y --no-install-recommends ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential bzip2 ccache cmake cpio curl device-tree-compiler fastjar flex gawk gettext gcc-multilib g++-multilib git gperf haveged help2man intltool lib32gcc-s1 libc6-dev-i386 libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses-dev libreadline-dev libssl-dev libtool libz-dev locales m4 ninja-build patch pkgconf python3 python3-pyelftools python3-setuptools quilt rsync scons subversion swig time texinfo unzip wget xsltproc zstd mkisofs genisoimage syslinux-utils qemu-utils
+
+      # ---------- 3.5 查看系统配置 ----------
+      - name: 查看当前环境配置
+        run: |
+          echo "==== 当前 CPU 核心数 ===="
+          nproc
+          echo "==== 详细 CPU 信息 ===="
+          lscpu | grep -E "^CPU\(s\):|^Model name:|^Thread"
+
+      # ---------- 4. 拉源码 + 软件源 + 主题/插件 ----------
+      - name: 拉取源码并集成主题与 rtp2httpd
+        run: |
+          git clone --depth 1 -b $REPO_BRANCH $REPO_URL openwrt
+          cd openwrt
+          # openwrt 官方 feed 没有 rtp2httpd，追加外部 stackia feed（锁 v3.17.2）；immortalwrt/yangchlin 自带，不追加
+          case "$SRC" in
+            auto|openwrt) echo 'src-git rtp2httpd https://github.com/stackia/rtp2httpd.git;v3.17.2' >> feeds.conf.default ;;
+          esac
+          ./scripts/feeds update -a
+          case "$SRC" in
+            auto|openwrt) cp feeds/rtp2httpd/openwrt-support/rtp2httpd/Makefile.versioned feeds/rtp2httpd/openwrt-support/rtp2httpd/Makefile ;;
+          esac
+          ./scripts/feeds install -a
+          git clone --depth 1 https://github.com/mrjoechen/luci-theme-carbon.git feeds/luci/themes/luci-theme-carbon
+          git clone --depth 1 https://github.com/lawzhougc/luci-theme-vantage.git /tmp/luci-theme-vantage-src
+          rm -rf feeds/luci/themes/luci-theme-vantage feeds/luci/applications/luci-app-vantage
+          cp -r /tmp/luci-theme-vantage-src/luci-theme-vantage feeds/luci/themes/luci-theme-vantage
+          cp -r /tmp/luci-theme-vantage-src/luci-app-vantage feeds/luci/applications/luci-app-vantage
+          git clone --depth 1 https://github.com/sbwml/openwrt_pkgs.git /tmp/openwrt_pkgs
+          rm -rf feeds/luci/applications/luci-app-autoreboot
+          cp -r /tmp/openwrt_pkgs/luci-app-autoreboot feeds/luci/applications/luci-app-autoreboot
+          # luci-app-diskman（第三方 lisaac）：应用进 luci feed + 用其 Parted.Makefile 覆盖 parted
+          git clone --depth 1 https://github.com/lisaac/luci-app-diskman.git /tmp/luci-app-diskman-src
+          rm -rf feeds/luci/applications/luci-app-diskman
+          cp -r /tmp/luci-app-diskman-src/applications/luci-app-diskman feeds/luci/applications/luci-app-diskman
+          mkdir -p package/parted
+          cp /tmp/luci-app-diskman-src/Parted.Makefile package/parted/Makefile
+          # vlmcsd（KMS 激活，可选）：二进制包进 package/，LuCI 前端进 luci feed
+          if [ "$ENABLE_KMS" = "true" ]; then
+            git clone --depth 1 https://github.com/yangchlin/Openwrt-vlmcsd.git /tmp/vlmcsd-src
+            mkdir -p package/vlmcsd
+            cp /tmp/vlmcsd-src/Makefile package/vlmcsd/Makefile
+            rm -rf feeds/luci/applications/luci-app-vlmcsd
+            cp -r /tmp/vlmcsd-src/luci-app-vlmcsd feeds/luci/applications/luci-app-vlmcsd
+          fi
+          ./scripts/feeds update -i
+          ./scripts/feeds install -p luci luci-theme-carbon
+          ./scripts/feeds install -p luci luci-theme-vantage
+          ./scripts/feeds install -p luci luci-app-vantage
+          ./scripts/feeds install -p luci luci-app-autoreboot
+          ./scripts/feeds install -p luci luci-app-diskman
+          if [ "$ENABLE_KMS" = "true" ]; then
+            # 用 package/vlmcsd 的自定义源码包替换 feeds 同名包，避免
+            # luci-app-vlmcsd 自带的 init/config 与 feeds/vlmcsd 冲突。
+            rm -rf package/feeds/packages/vlmcsd
+            ./scripts/feeds install -p luci luci-app-vlmcsd
+          fi
+
+      # ---------- 4.5 自定义 SSH 登录 banner、发行版名与中文提示 ----------
+      - name: 自定义 SSH 登录 banner、发行版名与中文提示
+        run: |
+          cp files/banner openwrt/package/base-files/files/etc/banner
+          cp files/apk-cheatsheet.sh openwrt/package/base-files/files/etc/profile.d/apk-cheatsheet.sh
+          cp files/00-passwordless-root.sh openwrt/package/base-files/files/etc/profile.d/00-passwordless-root.sh
+          cp files/30-sysinfo.sh openwrt/package/base-files/files/etc/profile.d/30-sysinfo.sh
+          cp files/openwrt_release openwrt/package/base-files/files/etc/openwrt_release
+          cp files/os-release openwrt/package/base-files/files/etc/os-release
+          # 默认时区 Asia/Shanghai
+          mkdir -p openwrt/package/base-files/files/etc/uci-defaults
+          cp files/95-timezone openwrt/package/base-files/files/etc/uci-defaults/95-timezone
+          chmod +x openwrt/package/base-files/files/etc/uci-defaults/95-timezone
+          # 本地包：IPTV EPG（epgserver + luci-app-epgserver，放到 package/ 即可被识别）
+          cp -r package-src/epgserver openwrt/package/epgserver
+          cp -r package-src/luci-app-epgserver openwrt/package/luci-app-epgserver
+
+      # ---------- 4.6 集成 RustDesk 服务端二进制（可选，仅 x86_64 路由器/旁路由）----------
+      - name: 集成 RustDesk 服务端二进制（可选）
+        working-directory: openwrt
+        run: |
+          [ "$ENABLE_RUSTDESK" = "true" ] || { echo "未勾选 RustDesk，跳过"; exit 0; }
+          case "$REAL_TARGET" in
+            x86_64-switch) echo "交换机不需要 RustDesk，跳过"; exit 0 ;;
+            x86_64*) ARCH=amd64 ;;
+            *) echo "非 x86_64（$REAL_TARGET），不需要 RustDesk，跳过"; exit 0 ;;
+          esac
+          V=1.1.16
+          BASE="https://github.com/rustdesk/rustdesk-server/releases/download/${V}"
+          mkdir -p /tmp/rd
+          # 官方 zip 里的 hbbs/hbbr 是 x86_64-unknown-linux-musl 构建，可直接用于 OpenWrt。
+          if curl -fsSL -o "/tmp/rd/rustdesk-server-linux-${ARCH}.zip" \
+              "${BASE}/rustdesk-server-linux-${ARCH}.zip"; then
+            rm -rf /tmp/rd/extract
+            mkdir -p /tmp/rd/extract
+            unzip -oq "/tmp/rd/rustdesk-server-linux-${ARCH}.zip" -d /tmp/rd/extract \
+              || echo "!! 解压 rustdesk-server-linux-${ARCH}.zip 失败"
+          else
+            echo "!! ${ARCH} 架构没有 rustdesk-server-linux-${ARCH}.zip，跳过 RustDesk 二进制"
+          fi
+          # 官方 OpenWrt 的 luci-app-rustdesk-server 不依赖 rustdesk-server 源包，
+          # 直接使用 /usr/bin/hbbs、/usr/bin/hbbr；ImmortalWrt 旧版 LuCI 依赖
+          # rustdesk-server 源包，则需要替换其 Makefile 为预编译二进制包。
+          if [ -d feeds/packages/net/rustdesk-server ] && \
+             grep -q '+rustdesk-server' feeds/luci/applications/luci-app-rustdesk-server/Makefile 2>/dev/null; then
+            mkdir -p feeds/packages/net/rustdesk-server/files
+            cp -f ../files/rustdesk-server.Makefile feeds/packages/net/rustdesk-server/Makefile
+            for b in hbbs hbbr; do
+              srcbin="$(find /tmp/rd/extract -type f -name "${b}" 2>/dev/null | head -n 1 || true)"
+              if [ -n "${srcbin}" ]; then
+                cp -f "${srcbin}" "feeds/packages/net/rustdesk-server/files/${b}"
+                chmod +x "feeds/packages/net/rustdesk-server/files/${b}"
+              fi
+            done
+            ls -l feeds/packages/net/rustdesk-server/files/ 2>/dev/null || true
+            [ -f feeds/packages/net/rustdesk-server/files/hbbs ] || echo "!! 未取得 RustDesk 二进制（该架构可能无预编译包），界面仍会编译，可刷机后手动上传 hbbs/hbbr"
+          else
+            mkdir -p package/base-files/files/usr/bin
+            for b in hbbs hbbr; do
+              srcbin="$(find /tmp/rd/extract -type f -name "${b}" 2>/dev/null | head -n 1 || true)"
+              if [ -n "${srcbin}" ]; then
+                cp -f "${srcbin}" "package/base-files/files/usr/bin/${b}"
+                chmod +x "package/base-files/files/usr/bin/${b}"
+              fi
+            done
+            ls -l package/base-files/files/usr/bin/ 2>/dev/null || true
+            [ -f package/base-files/files/usr/bin/hbbs ] || echo "!! 未取得 RustDesk 二进制（该架构可能无预编译包），界面仍会编译，可刷机后手动上传 hbbs/hbbr"
+          fi
+
+      # ---------- 5. 载入配置 + defconfig 补全 ----------
+      - name: 载入配置并 defconfig 补全
+        working-directory: openwrt
+        run: |
+          cp ../${{ env.REAL_TARGET }}.config .config
+
+          # 追加用户指定的源码自带插件（空格分隔，见 PLUGINS.md）
+          for p in $PACKAGES; do
+            [ -n "$p" ] && echo "CONFIG_PACKAGE_${p}=y" >> .config
+          done
+
+          # FRP：按用户选择加入服务端/客户端（仅路由器/旁路由）
+          if [[ "$REAL_TARGET" != *switch* ]]; then
+            if [[ "$FRP_ROLE" == *服务端* ]]; then
+              echo 'CONFIG_PACKAGE_luci-app-frps=y' >> .config
+              echo 'CONFIG_PACKAGE_luci-i18n-frps-zh-cn=y' >> .config
+            fi
+            if [[ "$FRP_ROLE" == *客户端* ]]; then
+              sed -i 's|^# CONFIG_PACKAGE_luci-app-frpc is not set.*$|CONFIG_PACKAGE_luci-app-frpc=y|' .config
+              sed -i 's|^# CONFIG_PACKAGE_luci-i18n-frpc-zh-cn is not set.*$|CONFIG_PACKAGE_luci-i18n-frpc-zh-cn=y|' .config
+            fi
+            # RustDesk 独立选项，仅 x86_64
+            if [[ "$ENABLE_RUSTDESK" == "true" ]]; then
+              echo 'CONFIG_PACKAGE_luci-app-rustdesk-server=y' >> .config
+              echo 'CONFIG_PACKAGE_luci-i18n-rustdesk-server-zh-cn=y' >> .config
+            fi
+          fi
+
+          # IPTV（可选，仅路由器/旁路由）：rtp2httpd + igmpproxy
+          if [[ "$REAL_TARGET" != *switch* && "$ENABLE_IPTV" == "true" ]]; then
+            echo 'CONFIG_PACKAGE_rtp2httpd=y' >> .config
+            echo 'CONFIG_PACKAGE_luci-app-rtp2httpd=y' >> .config
+            echo 'CONFIG_PACKAGE_igmpproxy=y' >> .config
+          fi
+
+          # EPG 服务器（可选，仅路由器/旁路由）
+          if [[ "$REAL_TARGET" != *switch* && "$ENABLE_EPGSERVER" == "true" ]]; then
+          echo 'CONFIG_PACKAGE_epgserver=y' >> .config
+          echo 'CONFIG_PACKAGE_luci-app-epgserver=y' >> .config
+          echo 'CONFIG_PACKAGE_zoneinfo-asia=y' >> .config
+          fi
+
+          # KMS（vlmcsd，可选，仅路由器/旁路由；diskman 已由 .config 控制，无需在此处理）
+          if [[ "$REAL_TARGET" != *switch* && "$ENABLE_KMS" == "true" ]]; then
+            echo 'CONFIG_PACKAGE_vlmcsd=y' >> .config
+            echo 'CONFIG_PACKAGE_luci-app-vlmcsd=y' >> .config
+          fi
+
+          # 修复 weechat 的循环依赖（会让 defconfig 报错并丢配置，导致中文包等丢失）
+          rm -rf package/feeds/packages/weechat package/feeds/luci/luci-app-weechat 2>/dev/null || true
+
+          # rust 主机工具链：旧 feed 会下载已过期的 CI LLVM 产物（404），
+          # 上游 OpenWrt 已改为 download-ci-llvm=false。
+          if [ -f feeds/packages/lang/rust/Makefile ]; then
+            sed -i 's/--set=llvm\.download-ci-llvm=true/--set=llvm.download-ci-llvm=false/' feeds/packages/lang/rust/Makefile
+          fi
+
+          # 目标设备固定
+          DEVCONF='CONFIG_TARGET_x86_64_DEVICE_generic=y'
+
+          # 保险：删掉任何可能锁死工具链版本的行
+          sed -i '/^CONFIG_GCC_VERSION=/d; /^CONFIG_GCC_USE_VERSION=/d; /^CONFIG_BINUTILS_VERSION=/d' .config
+
+          make defconfig
+          echo "=== 主题确认（应命中 luci-theme-carbon=y）==="
+          grep -E "CONFIG_PACKAGE_luci-theme-carbon=y" .config || echo "!!! 未找到 carbon 主题"
+          echo "=== 中文语言包确认（应命中 luci-i18n-base-zh-cn=y）==="
+          if ! grep -q "CONFIG_PACKAGE_luci-i18n-base-zh-cn=y" .config; then
+            echo "!!! defconfig 丢了中文语言包，强制补回"
+            sed -i 's|^# CONFIG_PACKAGE_luci-i18n-base-zh-cn is not set.*$|CONFIG_PACKAGE_luci-i18n-base-zh-cn=y|' .config
+            grep -q "^CONFIG_PACKAGE_luci-i18n-base-zh-cn=" .config || echo 'CONFIG_PACKAGE_luci-i18n-base-zh-cn=y' >> .config
+            make defconfig
+          fi
+          grep -E "CONFIG_PACKAGE_luci-i18n-base-zh-cn=y" .config || echo "!!! 仍未找到中文语言包（该包在 feed 里不存在？）"
+          echo "=== 目标设备确认 ==="
+          grep -qF "$DEVCONF" .config && echo "设备 OK：$DEVCONF" || echo "!!! 目标设备未选中（$DEVCONF），镜像可能是错的"
+
+      # ---------- 6. 写入默认配置脚本（交换机/路由器/旁路由）----------
+      - name: 写入默认配置脚本
+        working-directory: openwrt
+        env:
+          TARGET: ${{ env.REAL_TARGET }}
+        run: |
+          mkdir -p package/base-files/files/etc/uci-defaults
+          if [[ "$TARGET" == *switch* ]]; then
+            cp ../99-switch package/base-files/files/etc/uci-defaults/99-switch
+            chmod +x package/base-files/files/etc/uci-defaults/99-switch
+            # 隐藏纯交换机用不到的「网络 → 路由」菜单
+            mkdir -p package/base-files/files/usr/share/luci/menu.d
+            cp ../files/zzz-mowrt-menu.json package/base-files/files/usr/share/luci/menu.d/zzz-mowrt-menu.json
+          elif [[ "$TARGET" == *bypass* ]]; then
+            cp ../99-bypass package/base-files/files/etc/uci-defaults/99-bypass
+            chmod +x package/base-files/files/etc/uci-defaults/99-bypass
+          else
+            cp ../99-router package/base-files/files/etc/uci-defaults/99-router
+            chmod +x package/base-files/files/etc/uci-defaults/99-router
+          fi
+          # 自定义管理 IP / 网关（用户填写时生效；网关留空则按 IP 推导同网段 .1）
+          IP="${IPADDR%%/*}"
+          GW="$GWADDR"
+          if [ -n "$IP" ]; then
+            BASE="$(echo "$IP" | cut -d. -f1-3)"
+            LAST="${IP##*.}"
+            DOT1="${BASE}.1"
+            if [ "$LAST" = "1" ]; then
+              SWITCH_IP="${BASE}.248"
+              BYPASS_IP="${BASE}.249"
+              ROUTER_IP="$IP"
+            else
+              SWITCH_IP="$IP"
+              BYPASS_IP="$IP"
+              ROUTER_IP="$DOT1"
+            fi
+            if [ -z "$GW" ]; then GW="$DOT1"; fi
+          fi
+          # 规则：ipaddr=x.x.x.1 → 路由=.1、旁路由=.249、交换机=.248；其它值 → 路由=.1、旁路由/交换机=ipaddr
+          #       旁路由/交换机网关=x.x.x.1；路由不设 LAN 网关
+          case "$TARGET" in
+            *switch*)
+              if [ -n "$IP" ]; then sed -i "s|192\.168\.6\.5/24|${SWITCH_IP}/24|" package/base-files/files/etc/uci-defaults/99-switch; fi
+              if [ -n "$GW" ]; then sed -i "s|GATEWAY='192\.168\.6\.1'|GATEWAY='${GW}'|" package/base-files/files/etc/uci-defaults/99-switch; fi
+              ;;
+            *bypass*)
+              if [ -n "$IP" ]; then sed -i "s|192\.168\.6\.2/24|${BYPASS_IP}/24|" package/base-files/files/etc/uci-defaults/99-bypass; fi
+              if [ -n "$GW" ]; then sed -i "s|GATEWAY='192\.168\.6\.1'|GATEWAY='${GW}'|" package/base-files/files/etc/uci-defaults/99-bypass; fi
+              ;;
+            *)
+              if [ -n "$IP" ]; then sed -i "s|192\.168\.6\.2/24|${ROUTER_IP}/24|" package/base-files/files/etc/uci-defaults/99-router; fi
+              ;;
+          esac
+          # IPTV 组播配置：仅路由器/旁路由，且用户勾选 iptv 时才写入
+          if [[ "$TARGET" != *switch* && "$ENABLE_IPTV" == "true" ]]; then
+            cp ../99-iptv package/base-files/files/etc/uci-defaults/99-iptv
+            chmod +x package/base-files/files/etc/uci-defaults/99-iptv
+          fi
+
+      # ---------- 7. 下载依赖包 ----------
+      - name: 下载依赖包
+        working-directory: openwrt
+        run: make download -j$(nproc) || true
+
+      # ---------- 8. 编译（发行版名 mowrt + 软件源走中科大镜像）----------
+      - name: 编译固件
+        working-directory: openwrt
+        run: |
+          VER="${FW_VERSION:-25.12.6}"
+          make VERSION_DIST=mowrt VERSION_NUMBER="$VER" VERSION_REPO="https://mirrors.ustc.edu.cn/openwrt/releases/$VER" -j$(nproc) \
+            || make VERSION_DIST=mowrt VERSION_NUMBER="$VER" VERSION_REPO="https://mirrors.ustc.edu.cn/openwrt/releases/$VER" -j1 V=s
+
+      # ---------- 9. 上传产物 ----------
+      - name: 上传固件
+        uses: actions/upload-artifact@v7
+        with:
+          name: mowrt-${{ env.FW_VERSION }}-${{ env.BUILD_DATE }}-x86_64-${{ matrix.mode }}
+          path: openwrt/bin/targets/*/*/*
+          retention-days: 3
+
+      - name: 上传 luci 安装包（单独）
+        uses: actions/upload-artifact@v7
+        with:
+          name: mowrt-${{ env.FW_VERSION }}-${{ env.BUILD_DATE }}-x86_64-${{ matrix.mode }}-luci
+          path: openwrt/bin/packages/**/luci-*
+          if-no-files-found: warn
+          retention-days: 3

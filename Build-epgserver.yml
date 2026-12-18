@@ -1,0 +1,120 @@
+# ============================================================
+#  只编译 epgserver 插件（epgserver + luci-app-epgserver）
+#  - 用 OpenWrt SDK（自带预编译工具链）
+#  - 用 actions/cache 缓存「SDK + 已编译依赖（python3/openssl/内核等）」：
+#      第一次：下载 SDK + 编依赖 + 编插件 + 存缓存（约 30-40 分钟）
+#      之后：  恢复缓存 + 只编插件（约 3-5 分钟）
+#  - 产物：all 架构 .apk，通用于 x86_64 / CR660X / Newifi_D2 / PSG1218 / RT-N56U
+# ============================================================
+
+name: 编译 epgserver 插件
+run-name: 'epgserver-${{ inputs.version }} · ${{ inputs.source }}'
+
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: '源码 SDK（openwrt=官方 / immortalwrt=上游）'
+        required: true
+        type: choice
+        default: 'openwrt'
+        options:
+          - openwrt
+          - immortalwrt
+      version:
+        description: '版本号（用于拼 SDK 下载地址，默认 25.12.6）'
+        required: true
+        type: string
+        default: '25.12.6'
+
+env:
+  TZ: Asia/Shanghai
+  FW_VERSION: ${{ github.event.inputs.version }}
+  SRC: ${{ github.event.inputs.source }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v5
+
+      - name: 计算构建日期（CST）
+        run: echo "BUILD_DATE=$(TZ=Asia/Shanghai date +%Y%m%d)" >> $GITHUB_ENV
+
+      - name: 释放磁盘空间
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/hostedtoolcache || true
+          df -h
+
+      - name: 安装依赖
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y --no-install-recommends \
+            ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
+            bzip2 ccache cmake cpio curl device-tree-compiler fastjar flex gawk gettext \
+            gcc-multilib g++-multilib git gperf haveged help2man intltool lib32gcc-s1 \
+            libc6-dev-i386 libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev \
+            libmpfr-dev libncurses-dev libreadline-dev libssl-dev libtool libz-dev locales \
+            m4 ninja-build patch pkgconf python3 python3-pyelftools python3-setuptools \
+            quilt rsync scons subversion swig time texinfo unzip wget xsltproc zstd
+
+      # 缓存整个 sdk 目录（含已编译的依赖 python3/openssl/内核等）
+      - name: 恢复 SDK 缓存（含已编译依赖）
+        id: sdk-cache
+        uses: actions/cache@v4
+        with:
+          path: sdk
+          key: epgserver-sdk-${{ env.SRC }}-${{ env.FW_VERSION }}-v1
+
+      - name: 下载并解压 SDK（缓存未命中时）
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
+        run: |
+          case "$SRC" in
+            openwrt)     BASE="https://downloads.openwrt.org/releases/$FW_VERSION/targets/x86/64" ;;
+            immortalwrt) BASE="https://downloads.immortalwrt.org/releases/$FW_VERSION/targets/x86/64" ;;
+            *) echo "未知源码: $SRC"; exit 1 ;;
+          esac
+          echo "SDK base: $BASE/"
+          SDK=$(curl -fsSL "$BASE/" | grep -oE 'openwrt-sdk-[^"]*\.tar\.zst' | head -n1)
+          [ -n "$SDK" ] || { echo "!! 没找到 SDK（$BASE/）"; exit 1; }
+          echo "SDK=$SDK"
+          curl -fsSL "$BASE/$SDK" -o "$SDK"
+          tar -xf "$SDK"
+          rm -f "$SDK"
+          mv openwrt-sdk-* sdk
+          cd sdk
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: 集成 epgserver 包（覆盖成本地最新源码）
+        run: |
+          cd sdk
+          mkdir -p package/epgserver package/luci-app-epgserver
+          cp -r ../package-src/epgserver/. package/epgserver/
+          cp -r ../package-src/luci-app-epgserver/. package/luci-app-epgserver/
+
+      - name: 配置并只编译 epgserver 两个包
+        run: |
+          cd sdk
+          rm -rf package/feeds/packages/weechat package/feeds/luci/luci-app-weechat 2>/dev/null || true
+          echo 'CONFIG_PACKAGE_epgserver=y' >> .config
+          echo 'CONFIG_PACKAGE_luci-app-epgserver=y' >> .config
+          make defconfig
+          grep -E 'CONFIG_PACKAGE_(epgserver|luci-app-epgserver)=y' .config || echo "!! 未选中"
+          # 依赖若已在缓存里（.built 标记存在），make 会自动跳过；只编这两个包
+          make package/epgserver/compile -j1 V=s
+          make package/luci-app-epgserver/compile -j1 V=s
+
+      - name: 上传插件包（只传 epgserver 相关）
+        uses: actions/upload-artifact@v7
+        with:
+          name: epgserver-${{ env.FW_VERSION }}-${{ env.BUILD_DATE }}
+          path: |
+            sdk/bin/packages/**/epgserver*
+            sdk/bin/packages/**/luci-app-epgserver*
+            sdk/bin/packages/**/luci-i18n-epgserver*
+          if-no-files-found: warn
+          retention-days: 3
